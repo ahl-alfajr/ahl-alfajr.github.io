@@ -48,7 +48,7 @@ const DEMO_KIDS = [['عبد الله محمد أحمد', 'M', 12, 0], ['يوسف
   ['آمنة عمر إبراهيم', 'F', 12, 0], ['رقية يوسف علي', 'F', 7, 0]];
 function demoAdmin(c0) {
   const T = 12, gs = cfgOf(c0).genders;
-  const c = Object.assign({}, c0, { today: T });
+  const c = Object.assign({}, c0, { today: T, place: c0.place && typeof c0.place === 'object' ? c0.place.name : c0.place });
   const kids = DEMO_KIDS.filter(([, g]) => gs === 'MF' || g === gs).map(([name, g, p, e], i) => ({ id: i + 1, n: i + 1, name, g, age: 8 + (i * 5) % 8,
     city: c.city, place: c.place || c.org, place_id: 0, p, m: T - p - e, e, mobile: '970599000000', token: 'de30de30de30de30de30de30',
     active: 'Y', team: i % 2 ? 2 : 1, v: Math.max(0, p - 2) }));
@@ -57,10 +57,23 @@ function demoAdmin(c0) {
     teams: [{ id: 1, name: 'حلقة الفرقان', supervisor: 'أ. محمد', kids: kids.filter(k => k.team === 1).length },
             { id: 2, name: 'حلقة النور', supervisor: 'أ. أحمد', kids: kids.filter(k => k.team === 2).length }] };
 }
+// 👦 معاينة شاشة الرصد مباشرة (?k=…&c=…&demo=1&seed=1[&g=F]): طفلٌ للمثال صلّى اليومين الأوّلين، واليوم الثالث ينتظر لمسته
+if (DEMO && qs.has('seed') && CODE) {
+  const f = qs.get('g') === 'F';
+  store.set('fajr_demo_kid', { cc: CODE, name: f ? 'مريم عبد الله أحمد' : 'عبد الله محمد أحمد', g: f ? 'F' : 'M', age: 10, city: '', place: null,
+    days: [{ d: 1, s: 'P', n: null }, { d: 2, s: 'P', n: null }] });
+}
 async function demoApi(path, body) {
   if (!demoCamp) {
-    const j = await realApi('c/' + CODE); demoCamp = j; demoCamp.campaign.today = DEMO_DAY; demoCamp.campaign.reg_open = 'Y';
-    if (CODE === DEMO_CODE) Object.assign(demoCamp.campaign, { org: 'مسجد النور (مثال)', place: 'مسجد النور (مثال)', city: 'مدينتك', media: {} });
+    // صفحة الطفل في الشرح لا تحمل رمز الحملة دائمًا ⇒ من الطفل المحفوظ
+    const code = CODE || (store.get('fajr_demo_kid', null) || {}).cc;
+    if (!code) { const e = new Error('ابدأ الشرح من صفحة التسجيل'); e.http = 400; throw e; }
+    const j = await realApi('c/' + code); demoCamp = j; demoCamp.campaign.today = DEMO_DAY; demoCamp.campaign.reg_open = 'Y';
+    if (code === DEMO_CODE) {
+      const dc = demoCamp.campaign, nm = 'مسجد النور (مثال)';
+      // place في بيانات الحملة كائنٌ {name…} (حملة مسجد) لا نصّ
+      Object.assign(dc, { org: nm, city: 'مدينتك', media: {}, days: 40, place: dc.place && typeof dc.place === 'object' ? Object.assign({}, dc.place, { name: nm }) : dc.place ? nm : dc.place });
+    }
   }
   if (/^admin\//.test(path)) {
     if (body && body.action) { const e = new Error('هذه معاينة — لا يُحفظ فيها شيء. اطلب حملتك لتعمل اللوحة على مسجدك.'); e.http = 400; throw e; }
@@ -72,7 +85,7 @@ async function demoApi(path, body) {
   if (/^c\/[^/]+$/.test(path)) return demoCamp;
   if (/\/register$/.test(path)) {
     const place = body.place_id ? (demoCamp.places.find(p => String(p.id) === body.place_id) || {}).name : body.place_name || null;
-    store.set('fajr_demo_kid', { name: body.name.trim().replace(/\s+/g, ' '), g: body.gender, age: body.age, city: body.city, place, days: [{ d: 1, s: 'P', n: null }] });
+    store.set('fajr_demo_kid', { cc: CODE, name: body.name.trim().replace(/\s+/g, ' '), g: body.gender, age: body.age, city: body.city, place, days: [{ d: 1, s: 'P', n: null }] });
     return { status: 'success', http: 200, message: 'de30de30de30de30de30de30' };
   }
   if (!kid) { const e = new Error('ابدأ الشرح من صفحة التسجيل'); e.http = 400; throw e; }
@@ -1344,9 +1357,10 @@ function requestPage(msg) {
       <li><i>🏅</i><b>شهادات التكريم</b><span>بشعار مسجدك، تُطبع PDF لكل من حافظ في ختام الحملة.</span></li></ul></section>
     <section class="card"><h2>شاهدها قبل أن تطلب</h2><p class="muted" style="margin-top:0">معاينةٌ حيّة بأسماءٍ للمثال — لا يُحفظ فيها شيء.</p>
       <div class="pvw">
-        <a href="${esc(demo)}&demo=1&new=1" target="_blank" rel="noopener"><i>👦</i><b>كما يراها وليّ الأمر</b><span>سجّل طفلًا وعلّم صلاته</span></a>
+        <a href="${esc(BASE)}?k=de30de30de30de30de30de30&c=${DEMO_CODE}&demo=1&seed=1${R.genders === 'F' ? '&g=F' : ''}" target="_blank" rel="noopener" id="q-kid"><i>👦</i><b>كما يراها وليّ الأمر</b><span>شاشة الرصد: صلّى · فاتته · لي عذر</span></a>
         <a href="${esc(demo)}&admin&demo=1" target="_blank" rel="noopener"><i>🧑‍🏫</i><b>كما يراها المشرف</b><span>لوحةٌ في يومها الثاني عشر</span></a>
-        <button type="button" id="q-cert"><i>🏅</i><b>شهادة التكريم</b><span>باسم مسجدك</span></button></div></section>
+        <button type="button" id="q-cert"><i>🏅</i><b>شهادة التكريم</b><span>باسم مسجدك</span></button></div>
+      <p class="muted" style="margin:10px 0 0">وتسجيل الوليّ لابنه من أوّله: <a href="${esc(demo)}&demo=1&new=1" target="_blank" rel="noopener">جرّب صفحة التسجيل</a></p></section>
     <form class="card" id="rq" novalidate><h2>اطلب الحملة</h2><ol class="qsteps"><li>ترسل الطلب</li><li>نراجعه ويصلك على واتساب رابط لوحتك ورابط التسجيل</li><li>تنشر رابط التسجيل للأولياء، وتبدأ في الموعد</li></ol>
     <label for="q-mosque">اسم المسجد أو مكان الصلاة</label><input id="q-mosque" value="${esc(R.mosque)}" placeholder="مثل: مسجد الرحمة">
     <label for="q-country">الدولة</label><select id="q-country">${COUNTRIES.map(c => `<option value="${c[0]}"${c[0] === R.country ? ' selected' : ''}>${c[1]}</option>`).join('')}</select>
