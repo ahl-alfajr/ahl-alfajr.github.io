@@ -1,0 +1,911 @@
+// 🌅 أهل الفجر — المنصّة العامّة لحملات «رجال الفجر ونساء الفجر» لكل مسجد ومدينة.
+//    صفحةٌ واحدة: الرئيسية · التسجيل (?c=) · صفحة الطفل (?k=) · المشرف (?c=&admin)
+//    · الجهة (?group=) · طلب حملة (?request) ومتابعته (?req=)
+//    (منسوخةٌ من موقع العامرات fajr-amerat الذي يبقى كما هو بنقاطه fajr/)
+{
+const API = 'https://g0a3378e3bd0d3a-dbcpc2023.adb.me-abudhabi-1.oraclecloudapps.com/ords/cpcws/qmc/fajr2/';
+const $ = id => document.getElementById(id);
+const app = $('app');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+// 🔢 أرقامٌ عربية (0-9) لا هندية: صفر الهندية نقطةٌ فيُقرأ «٤٠» «٤»
+const ar = n => Number(n).toLocaleString('ar-u-nu-latn');
+const qs = new URLSearchParams(location.search);
+const CODE = (qs.get('c') || '').toLowerCase().replace(/[^a-z0-9_-]/g, '');
+const BASE = location.origin + location.pathname;
+const regUrl = code => BASE + '?c=' + code;
+// إعدادات الحملة (CONFIG في الخادم) بقيمٍ افتراضية
+const cfgOf = c => Object.assign({ genders: 'MF', f_place: 'N', age_max: 25 }, (c && c.config) || {});
+// عدد الأيام بالعربية: يومًا واحدًا · يومين · ثلاثة أيام · أربعين يومًا
+const daysTxt = n => n === 1 ? 'يومًا واحدًا' : n === 2 ? 'يومين' : (n >= 3 && n <= 10) ? ar(n) + ' أيام' : ar(n) + ' يومًا';
+// محطّات التشجيع: الربع والنصف وثلاثة الأرباع (عشرٌ وعشرون وثلاثون في الأربعين)
+const miles = N => { const s = new Set([Math.round(N / 4), Math.round(N / 2), Math.round(3 * N / 4)]); s.delete(0); s.delete(N); return s; };
+
+// 🎬 نسخة الشرح (?demo=1) لتسجيل فيديو تعليم الأولياء: كأنّ المبادرة في يومها الثالث،
+//    ولا يصل الخادمَ شيءٌ إلا قراءة الحملة والمساجد؛ وتخزينها منفصلٌ عن الحقيقيّ
+const DEMO = qs.get('demo') === '1';
+const DEMO_DAY = 3;
+const store = {
+  get(k, d) { try { const v = localStorage.getItem((DEMO ? 'demo:' : '') + k); return v ? JSON.parse(v) : d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem((DEMO ? 'demo:' : '') + k, JSON.stringify(v)); } catch {} }
+};
+let demoCamp = null;
+async function demoApi(path, body) {
+  if (!demoCamp) { const j = await realApi('c/' + CODE); demoCamp = j; demoCamp.campaign.today = DEMO_DAY; demoCamp.campaign.reg_open = 'Y'; }
+  const c = demoCamp.campaign, kid = store.get('fajr_demo_kid', null);
+  const kidReply = () => ({ status: 'success', http: 200, campaign: c,
+    kid: { name: kid.name, gender: kid.g, age: kid.age, city: kid.city, place: kid.place, place_pending: 'N' }, days: kid.days });
+  if (/^c\/[^/]+$/.test(path)) return demoCamp;
+  if (/\/register$/.test(path)) {
+    const place = body.place_id ? (demoCamp.places.find(p => String(p.id) === body.place_id) || {}).name : body.place_name || null;
+    store.set('fajr_demo_kid', { name: body.name.trim().replace(/\s+/g, ' '), g: body.gender, age: body.age, city: body.city, place, days: [{ d: 1, s: 'P', n: null }] });
+    return { status: 'success', http: 200, message: 'de30de30de30de30de30de30' };
+  }
+  if (!kid) { const e = new Error('ابدأ الشرح من صفحة التسجيل'); e.http = 400; throw e; }
+  if (/\/mark$/.test(path) && body.state === 'N') { kid.name = body.name; store.set('fajr_demo_kid', kid); return kidReply(); }
+  if (/\/mark$/.test(path)) {
+    kid.days = kid.days.filter(x => x.d !== body.day);
+    if (body.state !== 'C') kid.days.push({ d: body.day, s: body.state, n: body.note || null });
+    store.set('fajr_demo_kid', kid);
+  }
+  return kidReply();
+}
+if (DEMO) {
+  document.addEventListener('click', e => {
+    const a = e.target.closest && e.target.closest('a');
+    if (a && a.href.startsWith(BASE) && !a.href.includes('demo=1')) { e.preventDefault(); location.href = a.href + (a.href.includes('?') ? '&' : '?') + 'demo=1'; }
+  });
+  const bar = document.createElement('div'); bar.className = 'demobar';
+  bar.innerHTML = 'نسخة الشرح — لا يُحفظ شيء ولا يصل إلى المشرف · <a href="' + BASE + '?demo=1&new=1">من البداية</a>';
+  document.body.prepend(bar);
+}
+
+async function api(path, body) { return DEMO ? demoApi(path, body) : realApi(path, body); }
+async function realApi(path, body) {
+  let r;
+  try {
+    r = await fetch(API + path, body
+      ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
+      : { cache: 'no-store' });
+  } catch { throw new Error('تعذّر الاتصال بالخادم — تأكّد من الإنترنت ثم أعد المحاولة'); }
+  let j;
+  try { j = await r.json(); } catch { throw new Error('ردٌّ غير متوقّع من الخادم (' + r.status + ')'); }
+  if (j.status !== 'success') { const e = new Error(j.message || 'حدث خطأ'); e.http = j.http || r.status; throw e; }
+  return j;
+}
+
+// التواريخ: يوم الحملة رقم i من تاريخ البداية، بلا انزياح المنطقة الزمنية
+function dayDate(start, i) {
+  const [y, m, d] = start.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + i - 1, 12));
+}
+const fmtG = new Intl.DateTimeFormat('ar-u-nu-latn', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
+let fmtH;
+try { fmtH = new Intl.DateTimeFormat('ar-SA-u-ca-islamic-umalqura-nu-latn', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }); } catch { fmtH = null; }
+const hijri = dt => { try { return fmtH ? fmtH.format(dt) : ''; } catch { return ''; } };
+
+function shortName(full) {
+  const w = String(full || '').trim().split(/\s+/);
+  return ['عبد', 'أبو', 'ابو', 'أم', 'ام'].includes(w[0]) && w[1] ? w[0] + ' ' + w[1] : w[0];
+}
+
+/* ───────────────────────── صفحة الطفل ───────────────────────── */
+const PRAISE = [
+  [['أحسنت يا بطل!', 'أحسنتِ يا بطلة!'], ['خانةٌ ذهبيةٌ جديدة في دائرتك', 'خانةٌ ذهبيةٌ جديدة في دائرتكِ']],
+  [['ما شاء الله عليك!', 'ما شاء الله عليكِ!'], ['بارك الله فيك وفي والديك', 'بارك الله فيكِ وفي والديكِ']],
+  [['الله يحفظك', 'الله يحفظكِ'], ['«من صلّى الصبح فهو في ذمّة الله» رواه مسلم', '«من صلّى الصبح فهو في ذمّة الله» رواه مسلم']],
+  [['أنت من رجال الفجر حقًّا', 'أنتِ من نساء الفجر حقًّا'], ['استمرّ، والدائرة تكتمل بك', 'استمرّي، والدائرة تكتمل بكِ']],
+  [['نورٌ على نور', 'نورٌ على نور'], ['«بشّر المشّائين في الظُّلَم إلى المساجد بالنور التامّ يوم القيامة»', '«ركعتا الفجر خيرٌ من الدنيا وما فيها» رواه مسلم']],
+  [['فرحنا بك اليوم', 'فرحنا بكِ اليوم'], ['قمتَ والناس نيام، ما أجملك!', 'قمتِ والناس نيام، ما أجملكِ!']]
+];
+const COMFORT = [
+  [['لا بأس عليك', 'لا بأس عليكِ'], ['أكمل، وغدًا فجرٌ جديد بإذن الله', 'أكملي، وغدًا فجرٌ جديد بإذن الله']],
+  [['لا تحزن', 'لا تحزني'], ['العدّ مستمرّ، والمهمّ أن تكمل الطريق', 'العدّ مستمرّ، والمهمّ أن تكملي الطريق']],
+  [['لا بأس، كلّنا نتعب أحيانًا', 'لا بأس، كلّنا نتعب أحيانًا'], ['اضبط منبّهك الليلة ونَم مبكّرًا', 'اضبطي منبّهكِ الليلة ونامي مبكّرًا']],
+  [['ما زال الطريق أمامك', 'ما زال الطريق أمامكِ'], ['غدًا تضيء خانتك الذهبية إن شاء الله', 'غدًا تضيء خانتكِ الذهبية إن شاء الله']]
+];
+const EXCUSE = [['عذرك مقبول بإذن الله', 'عذركِ مقبول بإذن الله'], ['حفظك الله، وغدًا نلتقي مع الفجر', 'حفظكِ الله، وغدًا نلتقي مع الفجر']];
+
+let K = null, kBusy = false, kExcuse = null, kErr = '';
+
+async function kidPage(token) {
+  try { K = await api('k/' + encodeURIComponent(token)); kErr = ''; }
+  catch (e) {
+    // 🧹 رابطٌ أُغلق (أخفاه المشرف أو خاطئ) ⇒ يُزال من «أبناؤنا» على هذا الجهاز فلا يبقى عالقًا
+    if (e.http === 410) {
+      app.innerHTML = `<div class="card"><h2>هذا الرابط لمبادرةٍ لها صفحتها الخاصّة</h2><p>${esc(e.message)}</p></div>`;
+      return;
+    }
+    if (e.http === 404) {
+      const mine = store.get('fajr_kids', []), gone = mine.find(x => x.t === token);
+      store.set('fajr_kids', mine.filter(x => x.t !== token));
+      app.innerHTML = `<div class="card"><h2>${gone ? 'هذا التسجيل لم يعد فعّالًا' : 'الرابط غير صحيح'}</h2>
+        <p>${gone ? `أُزيل «${esc(gone.n)}» من قائمة أبنائك على هذا الجوال. إن كان ذلك خطأً فراجع إدارة المبادرة لتعيده.` : 'تأكّد من الرابط كاملًا، أو اطلبه من إدارة المبادرة.'}</p>
+        <a class="btn dark" href="${esc(BASE)}">${store.get('fajr_kids', []).length ? 'أبناؤنا' : 'صفحة التسجيل'}</a></div>`;
+      return;
+    }
+    app.innerHTML = `<div class="card"><h2>تعذّر فتح الصفحة</h2><p>${esc(e.message)}</p><button class="btn dark" id="k-retry">إعادة المحاولة</button></div>`;
+    $('k-retry').onclick = () => kidPage(token);
+    return;
+  }
+  // يُحفظ في «أطفالي» على هذا الجهاز
+  saveMine(token);
+  renderKid(token);
+}
+// «أبناؤنا» على هذا الجهاز: يُضاف الابن، ويُحدَّث اسمه إن صُحّح (من الوليّ أو المشرف)
+function saveMine(token) {
+  // كل ابنٍ بحملته (c) واسمها (o): قد يكون للوليّ ابنٌ في مسجدٍ وآخر في حملةٍ أخرى
+  const mine = store.get('fajr_kids', []), x = mine.find(m => m.t === token);
+  const c = K.campaign.code, o = K.campaign.org || K.campaign.title;
+  if (!x) mine.push({ t: token, n: K.kid.name, g: K.kid.gender, c, o });
+  else if (x.n === K.kid.name && x.c === c && x.o === o) return;
+  else Object.assign(x, { n: K.kid.name, c, o });
+  store.set('fajr_kids', mine);
+}
+// شرط الاسم كاملًا — كشرط الخادم (name_bad): ثلاثة أجزاءٍ فأكثر، كلٌّ حرفان فأكثر، بلا أرقامٍ ولا رموز
+function nameErr(n) {
+  const parts = n.split(' ');
+  if (!n || parts.length < 3 || parts.some(w => w.length < 2) || n.length > 120 || /[0-9٠-٩۰-۹@#$%^&*()_+=<>?/|{}~":;!]/.test(n)) return 'اكتب الاسم كاملًا، بالحروف وحدها';
+  return '';
+}
+let kRename = false, kRenameErr = '', kInfo = '';
+async function renameKid(token) {
+  const n = $('rn').value.trim().replace(/\s+/g, ' ');
+  if (n === K.kid.name) { kRename = false; kRenameErr = ''; return renderKid(token); }
+  const bad = nameErr(n);
+  if (bad) { kRenameErr = bad; renderKid(token); $('rn').value = n; $('rn').focus(); return; }
+  if (kBusy) return;
+  kBusy = true; $('rn-save').disabled = true; $('rn-save').textContent = 'جارٍ الحفظ…';
+  try {
+    K = await api('k/' + encodeURIComponent(token) + '/mark', { state: 'N', name: n });
+    kRename = false; kRenameErr = ''; kInfo = 'حُفظ الاسم ✓';
+    saveMine(token);
+  } catch (e) { kRenameErr = e.message; }
+  kBusy = false;
+  renderKid(token);
+  if (kRename && $('rn')) { $('rn').value = n; $('rn').focus(); }
+  kInfo = '';
+}
+
+function kidModel() {
+  const c = K.campaign, N = c.days, T = c.today, G = c.grace;
+  const m = {}; (K.days || []).forEach(d => m[d.d] = d);
+  const st = i => m[i] ? m[i].s : (i < T - G ? 'L' : (i < T ? 'O' : (i === T ? 'T' : '')));
+  let p = 0, miss = 0, e = 0;
+  for (let i = 1; i <= Math.min(T, N); i++) { const s = st(i); if (s === 'P') p++; else if (s === 'M' || s === 'L') miss++; else if (s === 'E') e++; }
+  return { c, N, T, G, m, st, p, miss, e };
+}
+
+function ringSvg(M) {
+  const seg = 360 / M.N, gap = Math.min(1.6, seg * .2);
+  const pt = (r, a) => [150 + r * Math.sin(a * Math.PI / 180), 150 - r * Math.cos(a * Math.PI / 180)];
+  const arc = (r, a0, a1) => { const [x0, y0] = pt(r, a0), [x1, y1] = pt(r, a1); return `M${x0.toFixed(2)} ${y0.toFixed(2)}A${r} ${r} 0 0 0 ${x1.toFixed(2)} ${y1.toFixed(2)}`; };
+  let s = '<svg viewBox="0 0 300 300" aria-hidden="true">';
+  for (let i = 1; i <= M.N; i++) {
+    const a0 = -((i - 1) * seg + gap / 2), a1 = -(i * seg - gap / 2);
+    const v = M.st(i);
+    let col = 'rgba(255,255,255,.16)', w = 16, cls = '';
+    if (v === 'P') { col = '#f5c04a'; w = 20; }
+    else if (v === 'M' || v === 'L') { col = 'rgba(226,122,98,.75)'; w = 10; }
+    else if (v === 'E') { col = 'rgba(185,165,240,.85)'; w = 12; }
+    else if (v === 'O') { col = 'rgba(245,192,74,.45)'; cls = ' class="pulse"'; }
+    else if (v === 'T') { cls = ' class="pulse"'; col = 'rgba(255,255,255,.35)'; }
+    s += `<path d="${arc(128, a0, a1)}" fill="none" stroke="${col}" stroke-width="${w}" stroke-linecap="round"${cls}/>`;
+    if (v === 'T' || (i === M.T && v)) s += `<path d="${arc(128, a0, a1)}" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" opacity=".9"/>`;
+  }
+  for (let k = 0; k < 4; k++) {
+    const i = Math.round(k * M.N / 4) + 1, a = -((i - 1) * seg + seg / 2), [x, y] = pt(104, a);
+    s += `<text x="${x.toFixed(1)}" y="${(y + 4).toFixed(1)}" text-anchor="middle" font-size="11" fill="rgba(255,255,255,.55)">${ar(i)}</text>`;
+  }
+  return s + '</svg>';
+}
+
+function renderKid(token) {
+  const M = kidModel(), F = K.kid.gender === 'F', w = (a, b) => F ? b : a;
+  const nm = shortName(K.kid.name), mosque = M.c.kind === 'mosque';
+  $('dawn').style.opacity = (M.p / M.N).toFixed(2);
+  const started = M.T >= 1, done = M.T > M.N;
+  const todayDt = dayDate(M.c.start, Math.max(1, Math.min(M.T, M.N)));
+  let dayTxt = done ? 'اكتملت الأيام' : started ? `اليوم ${ar(M.T)} من ${ar(M.N)}` : 'لم تبدأ بعد';
+  let h = `<div class="top"><span>${esc(M.c.title)}</span><span>${started && !done ? esc(hijri(todayDt)) : ''}</span></div>
+  <div class="who">${esc(K.kid.name)}</div>
+  ${kRename ? `<div class="rename"><label for="rn">الاسم كاملًا كما يُكتب في الشهادة</label>
+    <input id="rn" value="${esc(K.kid.name)}" maxlength="120" autocomplete="off">
+    ${kRenameErr ? `<p class="err">${esc(kRenameErr)}</p>` : ''}
+    <div class="rn-acts"><button class="btn go" id="rn-save">حفظ الاسم</button><button class="btn ghost" id="rn-x">إلغاء</button></div>
+    <p class="note">يبقى الرابط كما هو، ولا يتغيّر شيءٌ من الأيام المعلَّمة</p></div>`
+  : ''}
+  <div class="meta">${esc(K.kid.place || (F ? 'تصلّي في بيتها' : ''))}${K.kid.place_pending === 'Y' ? ' · ينتظر اعتماد المسجد' : ''}${K.kid.city ? ' · ' + esc(K.kid.city) : ''}${kRename ? '' : ` · <button type="button" class="linkbtn" id="rn-open">${kInfo ? esc(kInfo) : 'تصحيح الاسم'}</button>`}</div>
+  <div class="ring${M.T >= 2 && M.T <= M.N && M.st(M.T - 1) === 'O' ? ' sm' : ''}">${ringSvg(M)}<div class="mid"><div class="big">${ar(M.p)}</div><div class="of">صلاةَ فجرٍ من ${ar(M.N)}</div><div class="day">${dayTxt}</div></div></div>
+  <div class="row3"><div><b>${ar(M.p)}</b><span>${w('صلّاها', 'صلّتها')}</span></div><div><b>${ar(M.miss)}</b><span>${w('فاتته', 'فاتتها')}</span></div><div><b>${ar(done ? 0 : Math.max(0, M.N - Math.max(M.T, 0)))}</b><span>يومًا بقيت</span></div></div>`;
+
+  if (!started) {
+    const s = dayDate(M.c.start, 1), left = 1 - M.T;
+    h += `<div class="cheer soft"><b>تبدأ المبادرة فجر ${esc(fmtG.format(s))}</b><span>${esc(hijri(s))}${left > 0 ? ' · بعد ' + (left === 1 ? 'يومٍ واحد' : left === 2 ? 'يومين' : ar(left) + ' أيام') : ''}</span></div>
+    <p class="note">${w('نَم مبكّرًا، واضبط منبّهك', 'نامي مبكّرًا، واضبطي منبّهكِ')} — وفي صباح كل يومٍ ${w('علِّم', 'علِّمي')} صلاتك هنا</p>`;
+  } else if (done) {
+    const full = M.p === M.N;
+    h += `<div class="cheer ${full ? 'yes' : 'soft'}"><b>${full ? w('أتممتَ الأيام كاملة!', 'أتممتِ الأيام كاملة!') : w('أتممتَ رحلة الفجر', 'أتممتِ رحلة الفجر')}</b><span>${w('صلّيتَ', 'صلّيتِ')} ${ar(M.p)} فجرًا من ${ar(M.N)} — ما شاء الله تبارك الله</span></div>
+    <p class="note">التكريم يعلنه ${mosque ? 'مسجدك' : 'منظّمو المبادرة'} بإذن الله</p>`;
+  } else {
+    // أيّامٌ سابقة ما زالت في المهلة
+    for (let i = Math.max(1, M.T - M.G); i < M.T; i++) {
+      if (M.st(i) !== 'O') continue;
+      const lbl = i === M.T - 1 ? 'أمس' : fmtG.format(dayDate(M.c.start, i));
+      h += `<div class="late">فجر ${esc(lbl)} لم يُعلَّم بعد
+        <div class="acts"><button class="y" data-mk="${i}:P">${w('صلّيتُه', 'صلّيتُه')}</button><button class="n" data-mk="${i}:M">فاتني</button><button class="n" data-ex="${i}">لي عذر</button></div></div>`;
+    }
+    const tv = M.st(M.T);
+    if (kExcuse) {
+      h += `<div class="excuse"><b>العذر لفجر ${kExcuse === M.T ? 'اليوم' : esc(fmtG.format(dayDate(M.c.start, kExcuse)))}</b>
+        <textarea id="exnote" maxlength="300" placeholder="مثل: مرض، سفر…"></textarea>
+        <button class="btn go" id="exsave" style="margin-top:8px">حفظ العذر</button><button class="btn ghost" id="excancel">إلغاء</button></div>`;
+    } else if (tv === 'T') {
+      h += `<button class="btn go" data-mk="${M.T}:P">${w('صلّيتُ الفجر في المسجد', K.kid.place ? 'صلّيتُ الفجر' : 'صلّيتُ الفجر في وقتها')}</button>
+        <button class="btn ghost" data-mk="${M.T}:M">فاتتني اليوم</button>
+        <button class="btn ghost" data-ex="${M.T}">لي عذر</button>
+        <div class="note">${M.G > 0 ? 'إن نسيتَ التعليم اليوم فلك أن تعلّمه غدًا' : 'علِّم صلاتك اليوم قبل منتصف الليل'}</div>`;
+    } else {
+      let t1, t2;
+      // محطّات الربع والنصف وثلاثة الأرباع من أيام الحملة (10/20/30 في الأربعين)
+      const ms = [...miles(M.N)].sort((a, b) => a - b), mi = ms.indexOf(M.p);
+      const mile = mi < 0 ? null : [
+        [daysTxt(M.p).replace('يومًا', 'فجرًا').replace('أيام', 'صلوات') + '! ما شاء الله', w('قطعتَ ربع الطريق، أحسنت', 'قطعتِ ربع الطريق، أحسنتِ')],
+        ['نصف الطريق!', w('ما شاء الله عليك، أنت قدوةٌ لأصحابك', 'ما شاء الله عليكِ، أنتِ قدوةٌ لصاحباتكِ')],
+        [daysTxt(M.p).replace('يومًا', 'فجرًا').replace('أيام', 'صلوات') + '!', w('بقي القليل يا بطل، لا تتوقّف', 'بقي القليل يا بطلة، لا تتوقّفي')]][ms.length === 3 ? mi : Math.min(mi + 1, 2)];
+      if (tv === 'P' && mile) [t1, t2] = mile;
+      else if (tv === 'P') { const x = PRAISE[M.T % PRAISE.length]; t1 = w(...x[0]); t2 = w(...x[1]); }
+      else if (tv === 'E') { t1 = w(...EXCUSE[0]); t2 = w(...EXCUSE[1]); }
+      else { const x = COMFORT[M.T % COMFORT.length]; t1 = w(...x[0]); t2 = w(...x[1]); }
+      if (tv === 'P' && !mile && M.T % 3 === 0) t1 = t1.replace(/!$/, '') + ' يا ' + nm + '!';
+      h += `<div class="cheer ${tv === 'P' ? 'yes' : tv === 'E' ? 'exc' : 'soft'}"><b>${esc(t1)}</b><span>${esc(t2)}</span></div>
+        <button class="btn ghost" data-mk="${M.T}:C">تصحيح تعليم اليوم</button>`;
+    }
+  }
+  if (kErr) h += `<p class="err" style="color:#ffd2c6;text-align:center">${esc(kErr)}</p>`;
+  h += `<div class="legend"><span><i style="background:#f5c04a"></i>صلّى</span><span><i style="background:#e27a62"></i>فاتته</span><span><i style="background:#b9a5f0"></i>عذر</span></div>
+    <div class="foot">${esc(M.c.org || '')}<br><a href="${esc(BASE)}">أبناؤنا</a> · <a href="${esc(regUrl(M.c.code))}&new=1">تسجيل آخر</a></div>`;
+  app.innerHTML = h;
+
+  app.querySelectorAll('[data-mk]').forEach(b => b.onclick = () => { const [d, s] = b.dataset.mk.split(':'); mark(token, +d, s, null); });
+  app.querySelectorAll('[data-ex]').forEach(b => b.onclick = () => { kExcuse = +b.dataset.ex; renderKid(token); $('exnote')?.focus(); });
+  if ($('excancel')) $('excancel').onclick = () => { kExcuse = null; renderKid(token); };
+  if ($('exsave')) $('exsave').onclick = () => { const n = $('exnote').value.trim(); if (n.length < 2) { $('exnote').focus(); return; } mark(token, kExcuse, 'E', n); };
+  if ($('rn-open')) $('rn-open').onclick = () => { kRename = true; kRenameErr = ''; renderKid(token); const i = $('rn'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); };
+  if ($('rn-x')) $('rn-x').onclick = () => { kRename = false; kRenameErr = ''; renderKid(token); };
+  if ($('rn-save')) $('rn-save').onclick = () => renameKid(token);
+  if ($('rn')) $('rn').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); renameKid(token); } };
+}
+
+async function mark(token, day, state, note) {
+  if (kBusy) return;
+  kBusy = true;
+  app.querySelectorAll('button').forEach(b => b.disabled = true);
+  try { K = await api('k/' + encodeURIComponent(token) + '/mark', { day, state, note }); kErr = ''; kExcuse = null; }
+  catch (e) { kErr = e.message; }
+  kBusy = false;
+  renderKid(token);
+}
+
+/* ───────────────────────── التسجيل ───────────────────────── */
+let C = null;
+const f = Object.assign({ name: '', g: '', age: '', city: '', place: null, q: '', dial: '', mobile: '' }, store.get('fajr_last', {}));
+f.name = ''; f.age = ''; f.q = ''; f.g = '';
+
+async function regPage() {
+  try { C = await api('c/' + CODE); }
+  catch (e) {
+    app.innerHTML = `<div class="card"><h2>${e.http === 404 ? 'لم نجد هذه الحملة' : e.http === 410 ? 'لهذه المبادرة صفحتها الخاصّة' : 'تعذّر فتح الصفحة'}</h2><p>${esc(e.message)}</p>
+      <a class="btn dark" href="${esc(BASE)}">الصفحة الرئيسية</a></div>`;
+    return;
+  }
+  const g = cfgOf(C.campaign).genders;
+  if (g === 'M' || g === 'F') f.g = g;   // حملةٌ لمبادرةٍ واحدة ⇒ لا خطوة اختيار
+  if (!f.dial) f.dial = (C.dials.find(d => d.iso === C.campaign.country) || {}).dial || '';
+  if (!f.city || f.cc !== CODE) f.city = C.campaign.city || '';
+  if (f.cc !== CODE) f.place = null;      // مسجد حملةٍ أخرى لا يصلح هنا
+  const mine = store.get('fajr_kids', []).filter(k => k.c === CODE);
+  if (mine.length && !qs.has('new')) return homeList(mine);
+  renderReg();
+}
+
+function head() {
+  const c = C.campaign, s = dayDate(c.start, 1);
+  const when = c.today < 1 ? `يبدأ فجر ${fmtG.format(s)}` : c.today > c.days ? 'انتهت المبادرة' : `اليوم ${ar(c.today)} من ${ar(c.days)}`;
+  const where = c.kind === 'mosque' && c.place ? c.place.name + (c.city ? ' · ' + c.city : '') : (c.city || '');
+  return `<header class="hero"><div class="org">${esc(c.org || '')}${c.group ? ' · ' + esc(c.group) : ''}</div><h1>${esc(c.title)}</h1>
+  ${where && where !== c.org ? `<div class="org">${esc(where)}</div>` : ''}
+  <div class="chips"><span>${esc(when)}</span><span>${daysTxt(c.days)} متتالية</span>${c.today < 1 ? `<span>${esc(hijri(s))}</span>` : ''}</div></header>`;
+}
+const ICON = {
+  M: '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 6c-1 3-4 4-4 7a4 4 0 0 0 8 0c0-3-3-4-4-7z" fill="currentColor"/><path d="M10 40V26a14 12 0 0 1 28 0v14z" fill="currentColor" opacity=".85"/><rect x="20" y="31" width="8" height="9" rx="4" fill="#fff" opacity=".9"/><rect x="4" y="18" width="3" height="22" fill="currentColor"/><rect x="41" y="18" width="3" height="22" fill="currentColor"/><rect x="2" y="40" width="44" height="3" rx="1" fill="currentColor"/></svg>',
+  F: '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M8 22 24 9l16 13v19H8z" fill="currentColor" opacity=".85"/><path d="M27 15a7 7 0 1 0 6 9 5.5 5.5 0 1 1-6-9z" fill="#fff" opacity=".9"/><rect x="19" y="30" width="10" height="11" rx="2" fill="#fff" opacity=".9"/><rect x="4" y="40" width="40" height="3" rx="1" fill="currentColor"/></svg>'
+};
+
+// 📜 إعلان الحملة (اختياريّ): من إعداداتها poster_m · poster_f (+ poster_m_full · poster_f_full للنافذة)
+//    رابطٌ https كامل، أو ملفٌّ في posters/ بالموقع. بلا إعلان ⇒ لا بطاقة.
+function posterOf(g) {
+  const cf = cfgOf(C && C.campaign), k = g === 'F' ? 'f' : 'm', src = cf['poster_' + k];
+  if (!src || !/^(https:\/\/|posters\/)[^"'<>\s]+$/.test(src)) return null;
+  const full = cf['poster_' + k + '_full'];
+  return { src, full: full && /^(https:\/\/|posters\/)[^"'<>\s]+$/.test(full) ? full : null,
+           t: g === 'F' ? 'تعليمات نساء الفجر' : 'تعليمات رجال الفجر', alt: cf['poster_' + k + '_alt'] || '' };
+}
+// بطاقةٌ مضغوطة: رأس الإعلان + «اقرأ التعليمات كاملة» ⇒ نافذةٌ فوق الصفحة (لا صفحةٌ جديدة)
+function posterHtml(open, g) {
+  const p = posterOf(g);
+  if (!p) return '';
+  return `<button type="button" class="pcard${open ? '' : ' small'}" data-poster="${g === 'F' ? 'F' : 'M'}" aria-label="${esc(p.t)}">
+    <img src="${esc(p.src)}" alt="" loading="lazy"><span class="pbar"><b>${p.t}</b><span>اقرأ التعليمات كاملة ‹</span></span></button>`;
+}
+function bindPosters() {
+  app.querySelectorAll('[data-poster]').forEach(b => b.onclick = () => { const p = posterOf(b.dataset.poster); if (p) openLightbox(p.full || p.src, p.alt); });
+}
+
+/* نافذة الصورة: تكبيرٌ بإصبعين أو بلمستين أو بالزرّ، و«رجوع» الجوال يغلقها */
+let lb = null;
+function openLightbox(src, alt) {
+  if (!lb) {
+    lb = document.createElement('div');
+    lb.className = 'lb'; lb.hidden = true;
+    lb.innerHTML = `<div class="lb-top"><button type="button" id="lb-z">تكبير</button><button type="button" id="lb-x" aria-label="إغلاق">✕</button></div>
+      <div class="lb-s" id="lb-s"><img id="lb-img" alt=""></div><p class="lb-hint">كبّر بإصبعين أو المس مرّتين</p>`;
+    document.body.appendChild(lb);
+    const s = $('lb-s'), img = $('lb-img');
+    let w = 100, d0 = 0, w0 = 100;
+    const setW = (v, cx, cy) => {
+      const old = w; w = Math.max(100, Math.min(400, v));
+      const r = s.getBoundingClientRect(), fx = (s.scrollLeft + (cx ?? r.width / 2)) / s.scrollWidth, fy = (s.scrollTop + (cy ?? r.height / 2)) / s.scrollHeight;
+      img.style.width = w + '%';
+      s.scrollLeft = fx * s.scrollWidth - (cx ?? r.width / 2); s.scrollTop = fy * s.scrollHeight - (cy ?? r.height / 2);
+      $('lb-z').textContent = w > 100 ? 'تصغير' : 'تكبير';
+      return old;
+    };
+    lb.reset = () => setW(100);
+    $('lb-z').onclick = () => setW(w > 100 ? 100 : 220);
+    img.ondblclick = e => { const r = s.getBoundingClientRect(); setW(w > 100 ? 100 : 220, e.clientX - r.left, e.clientY - r.top); };
+    s.addEventListener('touchstart', e => { if (e.touches.length === 2) { d0 = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY); w0 = w; } }, { passive: true });
+    s.addEventListener('touchmove', e => {
+      if (e.touches.length !== 2 || !d0) return;
+      e.preventDefault();
+      const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY), r = s.getBoundingClientRect();
+      setW(w0 * d / d0, (e.touches[0].clientX + e.touches[1].clientX) / 2 - r.left, (e.touches[0].clientY + e.touches[1].clientY) / 2 - r.top);
+    }, { passive: false });
+    s.addEventListener('touchend', () => { d0 = 0; });
+    $('lb-x').onclick = () => history.state && history.state.lb ? history.back() : closeLightbox();
+    lb.onclick = e => { if (e.target === lb || e.target === s) $('lb-x').click(); };
+    addEventListener('keydown', e => { if (e.key === 'Escape' && !lb.hidden) $('lb-x').click(); });
+    addEventListener('popstate', () => { if (!lb.hidden) closeLightbox(); });
+  }
+  $('lb-img').src = src; $('lb-img').alt = alt || '';
+  lb.reset(); lb.hidden = false; document.body.style.overflow = 'hidden';
+  try { history.pushState({ lb: 1 }, ''); } catch {}
+}
+function closeLightbox() { if (lb) { lb.hidden = true; document.body.style.overflow = ''; } }
+
+function homeList(mine) {
+  const gs = [...new Set(mine.map(k => k.g || 'M'))].sort().reverse();
+  app.innerHTML = `${head()}${gs.map(g => posterHtml(false, g)).join('')}<div class="card"><h2>أبناؤنا</h2><p class="muted">المسجّلون من هذا الجوال — اضغط الاسم لفتح صفحته</p>
+    <div class="kids">${mine.map(k => `<a href="${esc(BASE)}?k=${esc(k.t)}"><span>${esc(k.n)}</span><span>‹</span></a>`).join('')}</div>
+    <a class="btn dark" style="margin-top:14px" href="${esc(regUrl(CODE))}&new=1">${gendersTxt(cfgOf(C.campaign).genders, 'another')}</a></div>`;
+  bindPosters();
+}
+// نصوص التسجيل بحسب المبادرات المفتوحة في الحملة
+function gendersTxt(gs, what) {
+  if (what === 'another') return gs === 'M' ? 'سجّل ابنًا آخر' : gs === 'F' ? 'سجّل ابنةً أخرى' : 'سجّل ابنًا أو ابنةً أخرى';
+  return '';
+}
+
+function citiesOf() {
+  const set = new Set(C.places.filter(p => p.country === C.campaign.country).map(p => p.city));
+  if (C.campaign.city) set.add(C.campaign.city);
+  return [...set].sort((a, b) => a.localeCompare(b, 'ar'));
+}
+
+function renderReg(msg) {
+  const c = C.campaign;
+  if (c.reg_open !== 'Y' || c.today > c.days) {
+    app.innerHTML = `${head()}<div class="card"><h2>التسجيل مغلق</h2><p>راجع إدارة المبادرة.</p></div>`;
+    return;
+  }
+  const cf = cfgOf(c), both = cf.genders === 'MF', mosque = c.kind === 'mosque';
+  const late = c.today > 1 ? `<p class="muted">الحملة بدأت؛ ما فات قبل التسجيل يُحسب من أيامها.</p>` : '';
+  // ① الاختيار أوّلًا (إن فتحت الحملة المبادرتين) ⇒ ② إعلان المبادرة المختارة ⇒ ③ النموذج
+  const choose = both ? `<section class="card"><h2>في أيّ مبادرةٍ تسجّل؟</h2>
+    <div class="pick">
+      <button type="button" id="g-M" aria-pressed="${f.g === 'M'}">${ICON.M}<b>رجال الفجر</b><small>للأبناء · الصلاة جماعةً في المسجد</small></button>
+      <button type="button" id="g-F" aria-pressed="${f.g === 'F'}">${ICON.F}<b>نساء الفجر</b><small>للبنات · ${cf.f_place === 'Y' ? 'الصلاة في وقتها' : 'الصلاة في وقتها بالبيت'}</small></button>
+    </div></section>` : '';
+  if (!f.g) {
+    const how = `<section class="card how"><h2>كيف تعمل المبادرة؟</h2><ol>
+      <li><b>سجّل مرّةً واحدة</b><span>اسم المشارك وعمره وجوال وليّ الأمر، فتصلك صفحته الخاصّة.</span></li>
+      <li><b>علِّم الفجر كل صباح</b><span>بلمسة: صلّى، أو فاتته، أو له عذر — وتضيء خانةٌ في دائرة الأيام.</span></li>
+      <li><b>أكمل ${daysTxt(c.days)}</b><span>والملتزمون يُكرَّمون في ختام الحملة بإذن الله.</span></li></ol></section>`;
+    app.innerHTML = `${head()}${choose}${how}`;
+    // لا قفز بعد الاختيار: الإعلان والنموذج يظهران تحته في مكانه، والقفز كان يُخفي الاختيار والإعلان
+    ['M', 'F'].forEach(g => $('g-' + g).onclick = () => { f.g = g; renderReg(); });
+    return;
+  }
+  const askPlace = f.g === 'M' || cf.f_place === 'Y';
+  const dial = C.dials.find(d => d.dial === f.dial);
+  app.innerHTML = `${head()}${choose}${posterHtml(true, f.g)}<form class="card" id="rf" novalidate>
+    <h2>تسجيل ${f.g === 'F' ? 'طالبة في نساء الفجر' : 'طالبٍ في رجال الفجر'}</h2><p class="muted" style="margin:0">يملؤه وليّ الأمر مرّةً واحدة، ثم يصله رابط الصفحة الخاصّة</p>${late}
+    <label for="r-name">${f.g === 'F' ? 'اسم الطالبة كاملًا' : 'اسم الطالب كاملًا'}</label><input id="r-name" autocomplete="name" value="${esc(f.name)}" placeholder="${f.g === 'F' ? 'مثل: مريم أحمد محمود' : 'مثل: محمد أحمد محمود'} — ثلاثة أسماءٍ فأكثر">
+    <label for="r-age">العمر</label><input id="r-age" inputmode="numeric" value="${esc(f.age)}" placeholder="بالسنوات" style="max-width:140px">
+    ${mosque ? '' : `<label for="r-city">المدينة أو الحيّ</label><input id="r-city" list="cities" value="${esc(f.city)}" autocomplete="off"><datalist id="cities">${citiesOf().map(x => `<option value="${esc(x)}">`).join('')}</datalist>`}
+    ${askPlace ? (mosque ? `<label>مكان الصلاة</label><span class="chip">${esc(c.place ? c.place.name : '')}</span>`
+                         : `<label for="r-q">المسجد أو مكان الصلاة</label><div id="placebox"></div>`) : ''}
+    <label for="r-mobile">جوال وليّ الأمر</label>
+    <div class="phone"><select id="r-dial" aria-label="مفتاح الدولة">${C.dials.map(d => `<option value="${esc(d.dial)}"${d.dial === f.dial ? ' selected' : ''}>+${esc(d.dial)} ${esc(d.name)}</option>`).join('')}</select>
+    <input id="r-mobile" inputmode="tel" autocomplete="tel" value="${esc(f.mobile)}" placeholder="${dial ? 'الرقم بلا صفر البداية (' + (dial.max > dial.min ? 'من ' + ar(dial.min) + ' إلى ' + ar(dial.max) : ar(dial.min)) + ' أرقام)' : 'رقم الجوال'}"></div>
+    <button class="btn dark" id="r-go" type="submit" style="margin-top:18px">سجّل</button>
+    <p class="err" id="r-err" ${msg ? '' : 'hidden'}>${esc(msg || '')}</p></form>`;
+  const keep = () => { f.name = $('r-name').value; f.age = $('r-age').value; if ($('r-city')) f.city = $('r-city').value.trim(); f.dial = $('r-dial').value; f.mobile = $('r-mobile').value; };
+  if (both) ['M', 'F'].forEach(g => $('g-' + g).onclick = () => { keep(); f.g = g; renderReg(); });
+  if ($('r-city')) $('r-city').oninput = () => { keep(); renderPlaces(); };
+  $('r-dial').onchange = () => { keep(); renderReg(); $('r-mobile').focus(); };
+  $('rf').onsubmit = e => { e.preventDefault(); keep(); submitReg(); };
+  bindPosters();
+  renderPlaces();
+}
+
+// 🕌 المسجد لرجال الفجر وحدهم — نساء الفجر يصلّين في البيت فلا يُسألن عنه
+function renderPlaces() {
+  const box = $('placebox');
+  if (!box) return;
+  if (f.place) {
+    box.innerHTML = `<span class="chip">${esc(f.place.name)}${f.place.id ? '' : ' <small>(جديد، ينتظر الاعتماد)</small>'} <button type="button" id="p-chg">تغيير</button></span>`;
+    $('p-chg').onclick = () => { f.place = null; renderPlaces(); $('r-q')?.focus(); };
+    return;
+  }
+  const city = (f.city || '').trim(), q = (f.q || '').trim();
+  let pool = C.places.filter(p => p.country === C.campaign.country);
+  const inCity = pool.filter(p => p.city === city);
+  if (inCity.length) pool = inCity;
+  const hits = pool.filter(p => !q || p.name.includes(q)).slice(0, 40);
+  box.innerHTML = `<input id="r-q" autocomplete="off" value="${esc(f.q)}" placeholder="ابحث باسم المسجد">
+    <div class="list">${hits.map(p => `<button type="button" data-p="${p.id}">${esc(p.name)}${p.city !== city ? ' <small style="color:#4f6a70">· ' + esc(p.city) + '</small>' : ''}</button>`).join('') || '<div class="none">لا مساجد مسجّلة بعد في هذه المدينة</div>'}
+    <button type="button" class="add" id="p-add">مسجدٌ آخر غير موجود${q ? ': «' + esc(q) + '»' : ' — اكتب اسمه في البحث ثم اضغط هنا'}</button></div>`;
+  const qi = $('r-q');
+  qi.oninput = () => { f.q = qi.value; renderPlaces(); const n = $('r-q'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); };
+  box.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { const p = C.places.find(x => String(x.id) === b.dataset.p); f.place = { id: p.id, name: p.name }; if (!f.city) f.city = p.city; renderPlaces(); });
+  $('p-add').onclick = () => { const n = (f.q || '').trim(); if (n.length < 3) { qi.focus(); return; } f.place = { id: null, name: n }; renderPlaces(); };
+}
+
+let regBusy = false;
+async function submitReg() {
+  if (regBusy) return;
+  const err = (m, id) => {
+    const e = $('r-err'); e.textContent = m; e.hidden = false;
+    const fld = id && $(id);
+    if (fld) { fld.scrollIntoView({ behavior: 'smooth', block: 'center' }); fld.focus({ preventScroll: true }); fld.classList.add('bad'); fld.addEventListener('input', () => fld.classList.remove('bad'), { once: true }); }
+    else e.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  };
+  const parts = f.name.trim().split(/\s+/);
+  if (parts.length < 3 || parts.some(w => w.length < 2)) return err(f.g === 'F' ? 'اكتب اسم الطالبة كاملًا' : 'اكتب اسم الطالب كاملًا', 'r-name');
+  const cf = cfgOf(C.campaign), mosque = C.campaign.kind === 'mosque';
+  const age = Number(String(f.age).trim().replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
+  if (!f.age || !Number.isInteger(age) || age < 3 || age > Math.min(99, +cf.age_max || 25)) return err('اكتب العمر بالسنوات', 'r-age');
+  if (!mosque && f.city.length < 2) return err('اكتب المدينة أو الحيّ', 'r-city');
+  if (!mosque && !f.place && f.g === 'M') return err('اختر المسجد، أو اكتب اسمه في البحث واضغط «مسجدٌ آخر»', 'r-q');
+  if (f.mobile.replace(/\D/g, '').length < 6) return err('اكتب جوال وليّ الأمر', 'r-mobile');
+  regBusy = true; $('r-go').disabled = true; $('r-go').textContent = 'جارٍ التسجيل…';
+  if (mosque || (f.g === 'F' && cf.f_place !== 'Y')) f.place = null;   // مسجد حملة المسجد يضعه الخادم
+  try {
+    const j = await api('c/' + CODE + '/register', {
+      name: f.name, gender: f.g, age: f.age, country: C.campaign.country, city: mosque ? '' : f.city,
+      place_id: f.place && f.place.id ? String(f.place.id) : '', place_name: f.place && !f.place.id ? f.place.name : '',
+      dial: f.dial, mobile: f.mobile
+    });
+    // again = مسجّلٌ من قبل بهذا الجوال ⇒ رابطه نفسه، بالاسم والمبادرة المحفوظين لا المكتوبين الآن
+    const again = j.again === 'Y';
+    const token = j.message, name = again && j.name ? j.name : f.name.trim().replace(/\s+/g, ' ');
+    const g = again && (j.gender === 'M' || j.gender === 'F') ? j.gender : f.g;
+    const mine = store.get('fajr_kids', []);
+    if (!mine.some(x => x.t === token)) mine.push({ t: token, n: name, g, c: CODE, o: C.campaign.org || C.campaign.title });
+    store.set('fajr_kids', mine);
+    const last = store.get('fajr_last', {});
+    store.set('fajr_last', { cc: CODE, city: f.city, place: f.place && f.place.id ? f.place : (f.g === 'F' && last.cc === CODE ? last.place || null : null), dial: f.dial, mobile: f.mobile });
+    regDone(token, name, again, g);
+  } catch (e) { err(e.message); }
+  regBusy = false;
+  if ($('r-go')) { $('r-go').disabled = false; $('r-go').textContent = 'سجّل'; }
+}
+
+function regDone(token, name, again, g) {
+  const url = BASE + '?k=' + token;
+  const wa = 'https://wa.me/?text=' + encodeURIComponent('صفحة ' + name + ' في ' + C.campaign.title + ':\n' + url);
+  const ini = (g || f.g) === 'F' ? 'نساء الفجر' : 'رجال الفجر';
+  app.innerHTML = `${head()}<div class="card"><h2>${again ? 'مسجّلٌ من قبل' : 'تمّ التسجيل'}</h2>
+    <div class="ok">${again ? `<b>${esc(name)}</b> مسجّلٌ في ${ini} بهذا الجوال من قبل، فلم يُكرَّر تسجيله.` : `سُجِّل <b>${esc(name)}</b> في ${ini}.`}</div>
+    <p>هذا رابط صفحته الخاصّة. احفظه، فبه يعلّم صلاته كل صباح:</p>
+    <div class="link">${esc(url)}</div>
+    <a class="btn go" href="${esc(url)}">افتح صفحة ${esc(shortName(name))}</a>
+    <button class="btn light" id="d-copy">نسخ الرابط</button>
+    <a class="btn light" href="${esc(wa)}">أرسله لنفسي على واتساب</a>
+    <a class="btn dark" href="${esc(regUrl(CODE))}&new=1">${gendersTxt(cfgOf(C.campaign).genders, 'another')}</a>
+    <p class="muted" style="margin-top:12px">في الصفحة الخاصّة: من قائمة المتصفّح اختر «إضافة إلى الشاشة الرئيسية» فتصير كالتطبيق.</p></div>`;
+  $('d-copy').onclick = async e => { try { await navigator.clipboard.writeText(url); e.target.textContent = 'نُسخ ✓'; } catch { e.target.textContent = 'انسخه من الإطار أعلاه'; } };
+}
+
+/* ───────────────────────── المدير ───────────────────────── */
+let A = null, aKey = store.get('fajr_admin_' + CODE, ''), aQ = '', aG = '', aPlace = '', aSort = 'p', aThr = null, aMsg = '', aHidden = false, aDup = false;
+// قائمة المسجّلين صفحاتٌ: 40 ثم «اعرض آخرين» — وكل تغييرٍ في البحث أو التصفية يعيدها إلى 40
+const PAGE = 40;
+let aLim = PAGE, aAt = null, aTab = store.get('fajr_admin_tab', 'kids') === 'places' ? 'places' : 'kids';
+// مفتاح الشخص: الاسم الأوّل واسم الأب بعد التوحيد — يطابق name_key في QMC_FAJR_PKG حرفًا بحرف
+function nameNorm(s) {
+  let l = String(s || '').replace(/[أإآٱ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/[ً-ْـ]/g, '');
+  l = (' ' + l.replace(/عبد\s+/g, 'عبد').trim().replace(/\s+/g, '  ') + ' ').replace(/ (بن|بنت|ابن|ابنه) /g, ' ');
+  return l.trim().replace(/\s+/g, ' ');
+}
+function nameKey(s) { return nameNorm(s).split(' ').slice(0, 2).join(' '); }
+// المتشابهون: الجوال نفسه والأوّل واسم الأب نفسهما، أو الاسم كاملًا نفسه بجوالين ⇒ يراجعهم المشرف
+function dupIds(kids) {
+  const by = new Map(), add = (key, k) => { if (!by.has(key)) by.set(key, []); by.get(key).push(k.id); };
+  kids.forEach(k => { add('m|' + k.g + '|' + k.mobile + '|' + nameKey(k.name), k); add('f|' + k.g + '|' + nameNorm(k.name), k); });
+  const ids = new Set();
+  by.forEach(v => { if (v.length > 1) v.forEach(i => ids.add(i)); });
+  return ids;
+}
+// 📘 الدليل مفتوحٌ أوّل مرّة على هذا الجهاز، ثم مطويٌّ ويُفتح باللمس
+let aGuide = !store.get('fajr_guide_seen_' + CODE, false);
+
+function guideHtml(c) {
+  const reg = regUrl(CODE), mosque = c.kind === 'mosque';
+  return `<details class="card guide" id="guide"${aGuide ? ' open' : ''}><summary>دليل الاستخدام</summary>
+  <ol>
+    ${mosque ? '' : '<li><b>أضِف المساجد قبل نشر الرابط.</b> في «المساجد» ← «إضافة مساجد»: اكتب المدينة، ثم اسم كل مسجدٍ في سطر، واضغط «إضافة المساجد». تظهر للأولياء فورًا، والمكرّر يُتخطّى.</li>'}
+    <li><b>انشر رابط التسجيل للأولياء</b> في مجموعات واتساب:
+      <div class="link">${esc(reg)}</div><button class="mini" id="g-copy" type="button">نسخ رابط التسجيل</button></li>
+    <li><b>الوليّ يسجّل ابنه أو ابنته مرّةً واحدة</b>، فيصله رابطٌ خاصٌّ يعلّم منه كل صباح: صلّى، أو فاتته، أو له عذر. ${c.grace > 0 ? 'يُعلَّم اليوم أو الأمس فقط' : 'يُعلَّم اليوم نفسه فقط'}، والفائتة تُحسب ولا يبدأ العدّ من جديد.</li>
+    <li><b>تسجّل أنت عن الوليّ</b> من «سجّل مشاركًا» أسفل الصفحة (حلقة المسجد من جوالك دفعةً واحدة)، ثم «أرسل رابطه لوليّه» فيفتح واتساب برسالةٍ جاهزة. ولو أعاد الوليّ التسجيل بالاسم والجوال نفسيهما وصله الرابط نفسه.</li>
+    ${mosque ? '' : '<li><b>مساجد أضافها الأولياء:</b> تظهر في «تنتظر الاعتماد». اضغط «اعتماد» إن كان الاسم صحيحًا، أو اختر من «دمج في…» المسجدَ الصحيح إن كان مكرّرًا أو مكتوبًا بإملاءٍ آخر، فيُنقل المسجّلون عليه إليه.</li>'}
+    <li><b>المتابعة اليومية:</b> «علّموا اليوم» و«صلّوا فجر اليوم» في أعلى الصفحة، ومخطّط الصلاة يومًا بيوم. ومن قلّت صلاته: رتّب «المسجّلون» بالأكثر صلاة، وتواصل مع وليّه بلمس رقم جواله (يفتح واتساب).</li>
+    <li><b>تسجيلٌ خاطئ أو مكرّر:</b> «إخفاء» يُغلق رابطه ويُخرجه من الأعداد، و«إظهار» يعيده كما كان.</li>
+    <li><b>التكريم:</b> حرّك مؤشّر «مستحقّو التكريم» إلى الحدّ المعتمد فيظهر عددهم، ثم «تنزيل الكشف» يعطيك ملفًّا يُفتح في Excel بالأسماء والأعداد والجوالات. صفِّ بـ«بحث» والمسجد والمبادرة قبل التنزيل لكشفٍ جزئيّ.</li>
+    <li><b>إغلاق التسجيل</b> متى أردتم بزرّ «إغلاق التسجيل»، ويُفتح ثانيةً بالزرّ نفسه. ويُغلق تلقائيًّا بعد اليوم الأخير.</li>
+    <li><b>المفتاح أمانة:</b> من يملكه يرى جوالات الأولياء وروابط المشاركين، فلا تنشره. إن تسرّب فاطلب مفتاحًا جديدًا، فيبطل القديم فورًا.</li>
+  </ol>
+  <p class="muted">للدعم الفنّيّ: ${esc(cfgOf(c).support || 'راسل من أرسل إليك رابط هذه اللوحة')}.</p></details>`;
+}
+
+async function adminPage() {
+  document.querySelector('main').classList.add('wide');
+  if (!aKey) return adminLogin();
+  await adminCall({});
+}
+function adminLogin(msg) {
+  app.innerHTML = `<form class="card" id="af"><h2>إدارة المبادرة</h2><label for="a-key">مفتاح المدير</label><input id="a-key" autocomplete="off" dir="ltr">
+    <button class="btn dark" style="margin-top:14px">دخول</button>${msg ? `<p class="err">${esc(msg)}</p>` : ''}</form>`;
+  $('af').onsubmit = e => { e.preventDefault(); aKey = $('a-key').value.trim().toLowerCase(); adminCall({}); };
+}
+async function adminCall(extra) {
+  try {
+    A = await api('admin/' + CODE, Object.assign({ key: aKey, action: '' }, extra));
+    store.set('fajr_admin_' + CODE, aKey);
+    if (aThr === null) aThr = Math.min(A.campaign.days, +cfgOf(A.campaign).honor || A.campaign.days);
+    aAt = new Date();
+    renderAdmin();
+  } catch (e) {
+    if (/مفتاح/.test(e.message)) { store.set('fajr_admin_' + CODE, ''); aKey = ''; return adminLogin(e.message); }
+    aMsg = e.message; if (A) renderAdmin(); else adminLogin(e.message);
+  }
+}
+function renderAdmin() {
+  const c = A.campaign, N = c.days, T = Math.min(Math.max(c.today, 0), N);
+  const gs = cfgOf(c).genders, mosque = c.kind === 'mosque';
+  if (mosque && aTab === 'places') aTab = 'kids';
+  const kids = A.kids.filter(k => k.active === 'Y');
+  const m = kids.filter(k => k.g === 'M').length;
+  const todayRow = A.daily.find(d => d.d === c.today) || { p: 0, m: 0, e: 0 };
+  const marked = todayRow.p + todayRow.m + todayRow.e;
+  const elig = kids.filter(k => k.p >= aThr).length;
+  const approved = A.places.filter(p => p.status === 'A'), pending = A.places.filter(p => p.status === 'P');
+  const nHidden = A.kids.filter(k => k.active !== 'Y').length;
+  // المتشابهون يُكشفون من الجميع، ثم يُعدّون ويُعرضون بالتصفية نفسها (المبادرة والمسجد والبحث) — فالعدد على الزرّ = ما يظهر عند لمسه
+  const allDups = dupIds(kids);
+  const passes = k => (!aQ || k.name.includes(aQ) || String(k.mobile).includes(aQ)) && (!aG || k.g === aG) && (!aPlace || String(k.place_id) === aPlace);
+  const dups = new Set(kids.filter(k => allDups.has(k.id) && passes(k)).map(k => k.id));
+  if (!allDups.size) aDup = false;
+  let rows = A.kids.filter(k => (aHidden ? k.active !== 'Y' : k.active === 'Y') && (!aDup || dups.has(k.id)) && passes(k));
+  if (aDup) rows.sort((a, b) => nameKey(a.name).localeCompare(nameKey(b.name), 'ar') || a.id - b.id);
+  else rows.sort(aSort === 'p' ? (a, b) => b.p - a.p || a.name.localeCompare(b.name, 'ar') : (a, b) => a.name.localeCompare(b.name, 'ar'));
+  const days = []; for (let i = 1; i <= T; i++) days.push(A.daily.find(d => d.d === i) || { d: i, p: 0 });
+  const mx = Math.max(1, kids.length);
+  app.innerHTML = `<h1>${esc(c.title)}</h1><div class="org">${esc(c.org || '')}${mosque && c.place && c.place !== c.org ? ' · ' + esc(c.place) : ''}${c.city ? ' · ' + esc(c.city) : ''} · البداية <bdi dir="ltr">${esc(c.start)}</bdi> ·${c.today < 1 ? 'لم تبدأ' : c.today > N ? 'انتهت' : 'اليوم ' + ar(c.today) + ' من ' + ar(N)}${A.via === 'group' ? ' · بمفتاح الجهة' : ''}</div>
+  <div class="arow"><button type="button" class="mini y" id="a-ref">↻ تحديث</button><span>آخر تحديث ${aAt ? aAt.toLocaleTimeString('ar-u-nu-latn', { hour: 'numeric', minute: '2-digit' }) : ''}</span></div>
+  ${aMsg ? `<p class="err" style="color:#ffd2c6">${esc(aMsg)}</p>` : ''}
+  ${guideHtml(c)}
+  <div class="card">
+    <div class="kpis"><div><b>${ar(kids.length)}</b><span>مسجّلون</span></div>${gs === 'MF' ? `<div><b>${ar(m)}</b><span>رجال الفجر</span></div><div><b>${ar(kids.length - m)}</b><span>نساء الفجر</span></div>` : ''}
+    <div><b>${ar(marked)}</b><span>علّموا اليوم</span></div><div><b>${ar(todayRow.p)}</b><span>صلّوا فجر اليوم</span></div></div>
+    <div class="grid2" style="margin-top:14px">
+      <div><b>مستحقّو التكريم</b><label for="thr" style="margin:6px 0">من صلّى <b>${ar(aThr)}</b> فجرًا فأكثر: <b>${ar(elig)}</b> ${elig === 1 ? 'مشارك' : 'مشاركًا'}</label>
+        <input type="range" id="thr" min="${Math.max(1, N - 15)}" max="${N}" value="${aThr}" style="padding:0;border:0;accent-color:#2a8c80">
+        <div class="tools"><button class="mini" id="a-csv">تنزيل الكشف (CSV)</button>
+        <button class="mini ${c.reg_open === 'Y' ? 'r' : 'y'}" id="a-reg">${c.reg_open === 'Y' ? 'إغلاق التسجيل' : 'فتح التسجيل'}</button></div></div>
+      <div><b>الصلاة يومًا بيوم</b> <span class="muted">(من ${ar(kids.length)})</span>
+        ${T < 1 ? '<p class="muted">لم تبدأ بعد</p>' : (() => { const last = days[days.length - 1]; const pc = Math.round(last.p / mx * 100);
+          return `<p class="bsum">${last.d === c.today ? 'اليوم' : 'اليوم ' + ar(last.d)}: <b>${ar(last.p)}</b> صلّوا · <bdi dir="ltr">${ar(pc)}%</bdi> من المسجّلين</p>
+        <div class="dgrid" style="grid-template-columns:repeat(${N > 40 ? 10 : N < 8 ? N : 8},1fr)">${Array.from({ length: N }, (_, i) => { const d = days[i];
+          if (!d) return `<i class="f" title="اليوم ${ar(i + 1)}"><small>${ar(i + 1)}</small></i>`;
+          const r = d.p / mx, t = d.d === c.today;
+          return `<i class="${t ? 't' : r >= .5 ? 'dk' : ''}"${t ? '' : ` style="background:rgba(42,140,128,${(.12 + .88 * r).toFixed(2)})"`} title="اليوم ${ar(d.d)}: ${ar(d.p)} صلّوا"><small>${ar(d.d)}</small><b>${ar(d.p)}</b></i>`; }).join('')}</div>`; })()}</div>
+    </div>
+  </div>
+  <div class="tabs" role="tablist">
+    <button type="button" role="tab" data-tab="kids" aria-selected="${aTab === 'kids'}">المسجّلون <small>${ar(kids.length)}</small></button>
+    ${mosque ? '' : `<button type="button" role="tab" data-tab="places" aria-selected="${aTab === 'places'}">المساجد <small>${ar(approved.length)}</small>${pending.length ? `<i>${ar(pending.length)} تنتظر</i>` : ''}</button>`}
+    <button type="button" role="tab" data-tab="add" aria-selected="${aTab === 'add'}">سجّل مشاركًا</button></div>
+  ${aTab === 'add' ? addKidHtml(c) : ''}
+  ${aTab === 'places' ? `<div class="card"><h2>المساجد</h2>
+    ${pending.length ? `<p class="muted">أضافها الأولياء وتنتظر الاعتماد (${ar(pending.length)}):</p>` + pending.map(p => `<div class="pend"><span>${esc(p.name)} <small class="muted">· ${esc(p.city)} · ${ar(p.kids)}</small></span>
+      <span class="a"><button class="mini y" data-ap="${p.id}">اعتماد</button><select data-mg="${p.id}"><option value="">دمج في…</option>${approved.map(x => `<option value="${x.id}">${esc(x.name)} · ${esc(x.city)}</option>`).join('')}</select></span></div>`).join('') : '<p class="muted">لا مساجد تنتظر الاعتماد.</p>'}
+    <form id="a-add" style="margin-top:12px"><b>إضافة مساجد</b> <span class="muted">— اسم كل مسجدٍ في سطر، وتُعتمد مباشرة</span>
+      <input id="a-city" placeholder="المدينة أو الولاية" value="${esc(c.city || '')}" style="margin-top:6px">
+      <textarea id="a-pnames" placeholder="${esc(cfgOf(c).example || 'المسجد الكبير')}&#10;مسجد الرحمة&#10;…" style="margin-top:6px;min-height:110px"></textarea>
+      <button class="mini y" id="a-addbtn" style="margin-top:6px">إضافة المساجد</button></form>
+    <h3 class="sub">المعتمدة (${ar(approved.length)}) <span class="muted">— بعدد المسجّلين عليها</span></h3>
+    ${approved.length ? `<ul class="plist">${approved.slice().sort((a, b) => b.kids - a.kids || a.name.localeCompare(b.name, 'ar')).map(p => `<li><span>${esc(p.name)}</span><b>${ar(p.kids)}</b></li>`).join('')}</ul>` : '<p class="muted">لا شيء بعد</p>'}</div>` : ''}
+  ${aTab === 'kids' ? `<div class="card"><h2>المسجّلون</h2>
+    <div class="tools" id="f-tools"><input id="f-q" placeholder="بحث بالاسم أو الجوال" value="${esc(aQ)}">
+      ${gs === 'MF' ? `<select id="f-g"><option value="">الجميع</option><option value="M"${aG === 'M' ? ' selected' : ''}>رجال الفجر</option><option value="F"${aG === 'F' ? ' selected' : ''}>نساء الفجر</option></select>` : ''}
+      ${mosque ? '' : `<select id="f-p"><option value="">كل المساجد</option>${approved.concat(pending).map(p => `<option value="${p.id}"${aPlace === String(p.id) ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select>`}
+      <select id="f-s"><option value="p">الأكثر صلاة</option><option value="n"${aSort === 'n' ? ' selected' : ''}>بالاسم</option></select>
+      ${(dups.size || aDup) && !aHidden ? `<button type="button" class="mini ${aDup ? '' : 'r'}" id="f-d">${aDup ? 'رجوع إلى المسجّلين' : 'أسماء متشابهة (' + ar(dups.size) + ')'}</button>` : ''}
+      ${nHidden && !aDup ? `<button type="button" class="mini" id="f-h">${aHidden ? 'رجوع إلى المسجّلين' : 'المخفيّون (' + ar(nHidden) + ')'}</button>` : ''}</div>
+    ${aDup ? '<p class="muted">لعلّ الابن نفسه سُجّل مرّتين باسمٍ مكتوبٍ بصيغتين. تأكّد من وليّه، ثم أبقِ التسجيل الذي يعلّم منه وأخفِ الآخر (رابط المخفيّ يتوقّف).</p>' : ''}
+    <p class="muted" id="f-n">${rows.length > aLim ? 'يظهر ' + ar(aLim) + ' من ' + ar(rows.length) : ar(rows.length) + (rows.length === 1 ? ' مسجّل' : ' مسجّلًا')}${aQ || aG || aPlace ? ' (بحسب البحث)' : ''}</p>
+    <div class="scroll"><table class="stack"><thead><tr><th>الاسم</th><th>المسجد</th><th>صلّى</th><th>فاتته</th><th>عذر</th><th>الجوال</th><th></th></tr></thead><tbody>
+    ${rows.slice(0, aLim).map(k => `<tr style="${k.active === 'Y' ? '' : 'opacity:.45'}"><td class="nm">${esc(k.name)}<br><small class="muted">${k.g === 'F' ? 'نساء الفجر' : 'رجال الفجر'}${k.age ? ' · ' + ar(k.age) + ' سنة' : ''}</small></td><td class="pl" data-l="المسجد">${esc(k.place || '—')}</td>
+      <td class="n st" data-l="صلّى"><b>${ar(k.p)}</b></td><td class="n st" data-l="فاتته">${ar(k.m)}</td><td class="n st" data-l="عذر">${ar(k.e)}</td>
+      <td class="n mb" data-l="الجوال"><a dir="ltr" href="https://wa.me/${esc(k.mobile)}">+${esc(k.mobile)}</a></td>
+      <td class="acts"><a class="mini" href="https://wa.me/${esc(k.mobile)}?text=${encodeURIComponent('السلام عليكم، هذا رابط صفحة ' + k.name + ' في ' + c.title + '، يعلّم منه صلاة الفجر كل صباح:\n' + BASE + '?k=' + k.token)}">أرسل رابطه لوليّه</a> <button class="mini" data-cp="${esc(k.token)}">نسخ رابطه</button>${k.active === 'Y' ? ` <button class="mini" data-rn="${k.id}">تعديل الاسم</button>` : ''} <button class="mini ${k.active === 'Y' ? 'r' : 'y'}" data-hd="${k.id}" data-act="${k.active}">${k.active === 'Y' ? 'إخفاء' : 'إظهار'}</button></td></tr>`).join('') || '<tr><td colspan="8" class="muted">لا أحد بعد</td></tr>'}
+    </tbody></table></div>
+    ${rows.length > aLim ? `<button type="button" class="mini y more" id="f-more">اعرض ${ar(Math.min(PAGE, rows.length - aLim))} آخرين (بقي ${ar(rows.length - aLim)})</button>` : ''}</div>
+  <button type="button" class="ftop" id="f-top" hidden>↑ البحث</button>` : ''}`;
+  aMsg = '';
+  store.set('fajr_guide_seen_' + CODE, true);
+  $('guide').ontoggle = e => { aGuide = e.target.open; };
+  $('g-copy').onclick = async e => { try { await navigator.clipboard.writeText(regUrl(CODE)); e.target.textContent = 'نُسخ ✓'; } catch { e.target.textContent = 'انسخه من الإطار أعلاه'; } };
+  bindAddKid(c);
+  $('thr').oninput = e => { aThr = +e.target.value; renderAdmin(); $('thr').focus(); };
+  $('a-reg').onclick = () => adminCall({ action: 'REG_OPEN', value: c.reg_open === 'Y' ? 'N' : 'Y' });
+  $('a-csv').onclick = () => csv(rows);
+  $('a-ref').onclick = e => { e.target.disabled = true; e.target.textContent = 'جارٍ التحديث…'; adminCall({}); };
+  app.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => {
+    if (aTab === b.dataset.tab) return;
+    aTab = b.dataset.tab; store.set('fajr_admin_tab', aTab); renderAdmin();
+    document.querySelector('.tabs').scrollIntoView({ block: 'start' });
+  });
+  if ($('a-add')) $('a-add').onsubmit = async e => {
+    e.preventDefault();
+    const cy = $('a-city').value.trim().replace(/\s+/g, ' ');
+    if (cy.length < 2) { $('a-city').focus(); return; }
+    const have = new Set(A.places.filter(p => p.city === cy).map(p => p.name));
+    const names = [...new Set($('a-pnames').value.split('\n').map(s => s.trim().replace(/\s+/g, ' ')).filter(s => s.length >= 3 && !have.has(s)))];
+    if (!names.length) { aMsg = 'لا أسماء جديدة لإضافتها (المكرّر يُتخطّى)'; return renderAdmin(); }
+    const btn = $('a-addbtn'); btn.disabled = true;
+    let done = 0, bad = [];
+    for (const n of names) {
+      btn.textContent = `جارٍ الإضافة ${ar(done + 1)} من ${ar(names.length)}…`;
+      try { await api('admin/' + CODE, { key: aKey, action: 'PLACE_ADD', name: n, city: cy }); done++; }
+      catch (x) { bad.push(n); }
+    }
+    aMsg = bad.length ? `أُضيف ${ar(done)}، وتعذّر: ${bad.join('، ')}` : '';
+    await adminCall({});
+  };
+  app.querySelectorAll('[data-ap]').forEach(b => b.onclick = () => adminCall({ action: 'PLACE_APPROVE', place_id: b.dataset.ap }));
+  app.querySelectorAll('[data-mg]').forEach(s => s.onchange = () => { if (s.value) adminCall({ action: 'PLACE_MERGE', place_id: s.dataset.mg, into_id: s.value }); });
+  app.querySelectorAll('[data-hd]').forEach(b => b.onclick = () => adminCall({ action: b.dataset.act === 'Y' ? 'KID_HIDE' : 'KID_SHOW', kid_id: b.dataset.hd }));
+  app.querySelectorAll('[data-rn]').forEach(b => b.onclick = () => {
+    const k = A.kids.find(x => String(x.id) === b.dataset.rn);
+    if (!k) return;
+    let n = prompt('الاسم كاملًا كما يُكتب في الشهادة', k.name);
+    if (n === null) return;
+    n = n.trim().replace(/\s+/g, ' ');
+    if (n === k.name) return;
+    const bad = nameErr(n);
+    if (bad) { alert(bad); return; }
+    adminCall({ action: 'KID_RENAME', kid_id: k.id, name: n });
+  });
+  app.querySelectorAll('[data-cp]').forEach(b => b.onclick = async () => { try { await navigator.clipboard.writeText(BASE + '?k=' + b.dataset.cp); b.textContent = 'نُسخ ✓'; } catch { prompt('الرابط', BASE + '?k=' + b.dataset.cp); } });
+  topBtnSync();
+  if (!window.__fajrTop) { window.__fajrTop = true; addEventListener('scroll', topBtnSync, { passive: true }); }
+  if (aTab !== 'kids') return;
+  const fq = $('f-q');
+  if (!$('f-g')) aG = '';
+  if (!$('f-p')) aPlace = ''; fq.oninput = () => { aQ = fq.value.trim(); aLim = PAGE; renderAdmin(); const n = $('f-q'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); };
+  if ($('f-g')) $('f-g').onchange = e => { aG = e.target.value; aLim = PAGE; renderAdmin(); };
+  if ($('f-p')) $('f-p').onchange = e => { aPlace = e.target.value; aLim = PAGE; renderAdmin(); };
+  $('f-s').onchange = e => { aSort = e.target.value; aLim = PAGE; renderAdmin(); };
+  if ($('f-h')) $('f-h').onclick = () => { aHidden = !aHidden; aLim = PAGE; renderAdmin(); };
+  if ($('f-d')) $('f-d').onclick = () => { aDup = !aDup; aLim = PAGE; renderAdmin(); };
+  if ($('f-more')) $('f-more').onclick = () => { aLim += PAGE; renderAdmin(); };
+  // ↑ البحث: يظهر حين يُتجاوز مربّع البحث نزولًا، فيعود إليه بلمسة
+  $('f-top').onclick = () => { $('f-q').scrollIntoView({ behavior: 'smooth', block: 'center' }); };
+}
+function topBtnSync() {
+  const b = $('f-top'), q = $('f-q');
+  if (b && q) b.hidden = q.getBoundingClientRect().bottom > 0;
+}
+function csv(rows) {
+  const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+  const lines = [['الاسم', 'المبادرة', 'العمر', 'المدينة', 'المسجد', 'صلّى', 'فاتته', 'عذر', 'الجوال', 'الرابط'].map(q).join(',')]
+    .concat(rows.map(k => [k.name, k.g === 'F' ? 'نساء الفجر' : 'رجال الفجر', k.age, k.city, k.place, k.p, k.m, k.e, '+' + k.mobile, BASE + '?k=' + k.token].map(q).join(',')));
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['﻿' + lines.join('\n')], { type: 'text/csv;charset=utf-8' }));
+  a.download = 'fajr-' + CODE + '.csv';
+  a.click();
+}
+
+/* ─────────── المشرف يسجّل عن الوليّ (حلقة المسجد من جواله، بلا حدّ الشبكة) ─────────── */
+const aF = { name: '', g: '', age: '', dial: '', mobile: '', err: '' };
+function addKidHtml(c) {
+  const gs = cfgOf(c).genders;
+  if (gs !== 'MF') aF.g = gs;
+  const added = A.added && A.kids.find(k => k.token === A.added);
+  return `<div class="card"><h2>سجّل مشاركًا عن وليّه</h2>
+    <p class="muted">للحلقة أو الصفّ الذي تجمعه في المسجد. يُسجَّل بجوال الوليّ، ثم ترسل له رابط ابنه بواتساب.</p>
+    ${added ? `<div class="ok">سُجِّل <b>${esc(added.name)}</b>. <a class="mini y" href="https://wa.me/${esc(added.mobile)}?text=${encodeURIComponent('السلام عليكم، سجّلنا ' + added.name + ' في ' + c.title + '. هذا رابط صفحته، يعلّم منه صلاة الفجر كل صباح:\n' + BASE + '?k=' + added.token)}">أرسل رابطه لوليّه</a></div>` : ''}
+    <form id="ak" novalidate>
+      ${gs === 'MF' ? `<div class="tools" style="margin-top:8px"><button type="button" class="mini ${aF.g === 'M' ? 'y' : ''}" data-ag="M">رجال الفجر</button><button type="button" class="mini ${aF.g === 'F' ? 'y' : ''}" data-ag="F">نساء الفجر</button></div>` : ''}
+      <label for="ak-name">الاسم كاملًا</label><input id="ak-name" value="${esc(aF.name)}" autocomplete="off" placeholder="ثلاثة أسماءٍ فأكثر">
+      <label for="ak-age">العمر</label><input id="ak-age" inputmode="numeric" value="${esc(aF.age)}" style="max-width:140px">
+      <label for="ak-mobile">جوال الوليّ</label>
+      <div class="phone"><input id="ak-dial" inputmode="numeric" value="${esc(aF.dial)}" placeholder="مفتاح الدولة" style="max-width:120px" dir="ltr">
+      <input id="ak-mobile" inputmode="tel" value="${esc(aF.mobile)}" placeholder="رقم الجوال" dir="ltr"></div>
+      <button class="btn dark" id="ak-go" style="margin-top:14px">سجّل</button>
+      ${aF.err ? `<p class="err">${esc(aF.err)}</p>` : ''}</form></div>`;
+}
+function bindAddKid(c) {
+  const fm = $('ak');
+  if (!fm) return;
+  const keep = () => { aF.name = $('ak-name').value; aF.age = $('ak-age').value; aF.dial = $('ak-dial').value.replace(/\D/g, ''); aF.mobile = $('ak-mobile').value; };
+  if (!aF.dial) { const d = { OM: '968', PS: '970', SA: '966', AE: '971', KW: '965', QA: '974', BH: '973', JO: '962', EG: '20' }[c.country]; if (d) { aF.dial = d; $('ak-dial').value = d; } }
+  fm.querySelectorAll('[data-ag]').forEach(b => b.onclick = () => { keep(); aF.g = b.dataset.ag; renderAdmin(); });
+  fm.onsubmit = async e => {
+    e.preventDefault(); keep();
+    const bad = nameErr(aF.name.trim().replace(/\s+/g, ' '));
+    if (!aF.g) aF.err = 'اختر المبادرة';
+    else if (bad) aF.err = bad;
+    else if (!aF.age) aF.err = 'اكتب العمر بالسنوات';
+    else if (!aF.dial || aF.mobile.replace(/\D/g, '').length < 6) aF.err = 'اكتب مفتاح الدولة وجوال الوليّ';
+    else aF.err = '';
+    if (aF.err) return renderAdmin();
+    $('ak-go').disabled = true; $('ak-go').textContent = 'جارٍ التسجيل…';
+    try {
+      A = await api('admin/' + CODE, { key: aKey, action: 'KID_ADD',
+        kid: { name: aF.name, gender: aF.g, age: aF.age, dial: aF.dial, mobile: aF.mobile } });
+      Object.assign(aF, { name: '', age: '', mobile: '', err: '' });   // يبقى المفتاح والمبادرة للتالي
+      aAt = new Date();
+    } catch (x) { aF.err = x.message; }
+    renderAdmin();
+    $('ak-name') && $('ak-name').focus();
+  };
+}
+
+/* ───────────────────────── الرئيسية ───────────────────────── */
+function landing() {
+  const mine = store.get('fajr_kids', []), reqs = store.get('fajr_reqs', []);
+  const byC = new Map(); mine.forEach(k => { const key = k.c || ''; if (!byC.has(key)) byC.set(key, { o: k.o, kids: [] }); byC.get(key).kids.push(k); });
+  app.innerHTML = `<header class="hero"><div class="org">منصّةٌ مجّانية للمساجد والمربّين</div><h1>أهل الفجر</h1>
+    <div class="chips"><span>رجال الفجر</span><span>نساء الفجر</span><span>لكل مسجد حملته</span></div></header>
+    ${mine.length ? `<div class="card"><h2>أبناؤنا</h2><p class="muted">المسجّلون من هذا الجوال — اضغط الاسم لفتح صفحته</p>
+      ${[...byC.entries()].map(([c, x]) => `${byC.size > 1 || x.o ? `<h3 class="sub">${esc(x.o || '')}</h3>` : ''}<div class="kids">${x.kids.map(k => `<a href="${esc(BASE)}?k=${esc(k.t)}"><span>${esc(k.n)}</span><span>‹</span></a>`).join('')}</div>
+        ${c ? `<a class="mini" href="${esc(regUrl(c))}&new=1" style="display:inline-block;margin:6px 0 10px">تسجيل آخر في هذه الحملة</a>` : ''}`).join('')}</div>` : ''}
+    <section class="card how"><h2>كيف تعمل؟</h2><ol>
+      <li><b>المسجد يفتح حملته</b><span>يختار تاريخ البداية وعدد الأيام، فيصله رابط تسجيلٍ للأولياء ولوحةٌ لمشرفه.</span></li>
+      <li><b>الوليّ يسجّل ابنه أو ابنته</b><span>مرّةً واحدة، فتصله صفحةٌ خاصّة يعلّم منها الفجر كل صباح بلمسة.</span></li>
+      <li><b>المشرف يتابع</b><span>من صلّى اليوم، ومن انقطع ليتواصل مع وليّه، ومن يستحقّ التكريم في الختام.</span></li></ol></section>
+    <div class="card"><h2>هل أنت إمامٌ أو مشرف؟</h2><p>افتح حملة «رجال الفجر ونساء الفجر» لمسجدك مجّانًا.</p>
+      <a class="btn go" href="${esc(BASE)}?request">اطلب حملةً لمسجدك</a>
+      ${reqs.length ? `<h3 class="sub">طلباتي</h3><div class="kids">${reqs.map(r => `<a href="${esc(BASE)}?req=${esc(r.t)}"><span>${esc(r.m)}</span><span>‹</span></a>`).join('')}</div>` : ''}</div>
+    <p class="note">وليّ أمر؟ اطلب رابط التسجيل من مسجدك.</p>`;
+}
+
+/* ───────────────────────── طلب حملة ───────────────────────── */
+// الدول المهيّأة في الخادم (tz_of في QMC_FAJR_HUB_PKG) — الاسم والمفتاح
+const COUNTRIES = [['PS', 'فلسطين', '970'], ['OM', 'عُمان', '968'], ['SA', 'السعودية', '966'], ['AE', 'الإمارات', '971'], ['KW', 'الكويت', '965'],
+  ['QA', 'قطر', '974'], ['BH', 'البحرين', '973'], ['YE', 'اليمن', '967'], ['JO', 'الأردن', '962'], ['IQ', 'العراق', '964'], ['SY', 'سوريا', '963'],
+  ['LB', 'لبنان', '961'], ['EG', 'مصر', '20'], ['SD', 'السودان', '249'], ['LY', 'ليبيا', '218'], ['TN', 'تونس', '216'], ['DZ', 'الجزائر', '213'],
+  ['MA', 'المغرب', '212'], ['MR', 'موريتانيا', '222'], ['SO', 'الصومال', '252'], ['TR', 'تركيا', '90'], ['PK', 'باكستان', '92'],
+  ['MY', 'ماليزيا', '60'], ['ID', 'إندونيسيا', '62'], ['GB', 'بريطانيا', '44'], ['DE', 'ألمانيا', '49'], ['FR', 'فرنسا', '33'], ['SE', 'السويد', '46']];
+const R = Object.assign({ mosque: '', country: 'PS', city: '', start: '', days: '40', genders: 'MF', contact: '', dial: '970', mobile: '', note: '' }, store.get('fajr_req_last', {}));
+function isoToday(add) { const d = new Date(); d.setDate(d.getDate() + (add || 0)); return d.toISOString().slice(0, 10); }
+function requestPage(msg) {
+  if (!R.start) R.start = isoToday(1);
+  app.innerHTML = `<header class="hero"><div class="org">أهل الفجر</div><h1>اطلب حملةً لمسجدك</h1>
+    <div class="chips"><span>مجّانًا</span><span>تختار البداية والمدّة</span></div></header>
+    <form class="card" id="rq" novalidate><p class="muted" style="margin:0">نراجع الطلب ونرسل إليك بواتساب رابط التسجيل للأولياء ورابط لوحة المشرف.</p>
+    <label for="q-mosque">اسم المسجد أو مكان الصلاة</label><input id="q-mosque" value="${esc(R.mosque)}" placeholder="مثل: مسجد الرحمة">
+    <label for="q-country">الدولة</label><select id="q-country">${COUNTRIES.map(c => `<option value="${c[0]}"${c[0] === R.country ? ' selected' : ''}>${c[1]}</option>`).join('')}</select>
+    <label for="q-city">المدينة أو الحيّ</label><input id="q-city" value="${esc(R.city)}">
+    <div class="grid2"><div><label for="q-start">تاريخ البداية (أوّل فجر)</label><input id="q-start" type="date" lang="en" dir="ltr" min="${isoToday(0)}" value="${esc(R.start)}"></div>
+      <div><label for="q-days">عدد الأيام</label><input id="q-days" inputmode="numeric" value="${esc(R.days)}" placeholder="من 7 إلى 90"></div></div>
+    <label>المبادرات</label><div class="tools">${[['MF', 'رجال الفجر ونساء الفجر'], ['M', 'رجال الفجر وحدها'], ['F', 'نساء الفجر وحدها']].map(([v, t]) => `<button type="button" class="mini ${R.genders === v ? 'y' : ''}" data-qg="${v}">${t}</button>`).join('')}</div>
+    <label for="q-contact">اسم المسؤول عن الحملة</label><input id="q-contact" value="${esc(R.contact)}" autocomplete="name">
+    <label for="q-mobile">جوّاله (واتساب)</label>
+    <div class="phone"><select id="q-dial" aria-label="مفتاح الدولة">${COUNTRIES.map(c => `<option value="${c[2]}"${c[2] === R.dial ? ' selected' : ''}>+${c[2]}</option>`).join('')}</select>
+    <input id="q-mobile" inputmode="tel" value="${esc(R.mobile)}" dir="ltr"></div>
+    <label for="q-note">ملاحظات (اختياريّ)</label><textarea id="q-note" maxlength="500" placeholder="عدد المشاركين المتوقَّع، أو الجهة التي يتبع لها المسجد…">${esc(R.note)}</textarea>
+    <button class="btn dark" id="q-go" style="margin-top:16px">أرسل الطلب</button>
+    <p class="err" id="q-err" ${msg ? '' : 'hidden'}>${esc(msg || '')}</p></form>`;
+  const keep = () => { ['mosque', 'city', 'start', 'days', 'contact', 'mobile', 'note'].forEach(k => R[k] = $('q-' + k).value.trim()); R.country = $('q-country').value; R.dial = $('q-dial').value; };
+  $('q-country').onchange = () => { keep(); const c = COUNTRIES.find(x => x[0] === R.country); if (c) R.dial = c[2]; requestPage(); };
+  app.querySelectorAll('[data-qg]').forEach(b => b.onclick = () => { keep(); R.genders = b.dataset.qg; requestPage(); });
+  $('rq').onsubmit = async e => {
+    e.preventDefault(); keep();
+    const err = (m, id) => { const x = $('q-err'); x.textContent = m; x.hidden = false; if (id) { $(id).focus(); $(id).classList.add('bad'); } };
+    if (R.mosque.length < 3) return err('اكتب اسم المسجد كاملًا', 'q-mosque');
+    if (R.city.length < 2) return err('اكتب المدينة أو الحيّ', 'q-city');
+    if (!R.start) return err('اختر تاريخ البداية', 'q-start');
+    const d = +String(R.days).replace(/[٠-٩]/g, x => '٠١٢٣٤٥٦٧٨٩'.indexOf(x));
+    if (!Number.isInteger(d) || d < 7 || d > 90) return err('عدد الأيام من 7 إلى 90', 'q-days');
+    if (R.contact.length < 3) return err('اكتب اسم المسؤول', 'q-contact');
+    if (R.mobile.replace(/\D/g, '').length < 6) return err('اكتب جوال المسؤول', 'q-mobile');
+    $('q-go').disabled = true; $('q-go').textContent = 'جارٍ الإرسال…';
+    try {
+      const j = await api('request', Object.assign({}, R, { days: String(d) }));
+      const reqs = store.get('fajr_reqs', []);
+      if (!reqs.some(r => r.t === j.message)) reqs.unshift({ t: j.message, m: R.mosque });
+      store.set('fajr_reqs', reqs);
+      store.set('fajr_req_last', { country: R.country, dial: R.dial, contact: R.contact, mobile: R.mobile });
+      location.href = BASE + '?req=' + j.message;
+    } catch (x) { err(x.message); $('q-go').disabled = false; $('q-go').textContent = 'أرسل الطلب'; }
+  };
+}
+async function requestStatus(token) {
+  let j;
+  try { j = await api('request/' + encodeURIComponent(token)); }
+  catch (e) { app.innerHTML = `<div class="card"><h2>تعذّر فتح الطلب</h2><p>${esc(e.message)}</p><a class="btn dark" href="${esc(BASE)}">الرئيسية</a></div>`; return; }
+  const r = j.request, url = BASE + '?req=' + token;
+  const st = { P: ['قيد المراجعة', 'سنتواصل معك على واتساب قريبًا بإذن الله. احفظ رابط هذه الصفحة لتتابع طلبك.'],
+               A: ['اعتُمدت حملتك 🎉', 'وصلك رابط لوحة المشرف على واتساب. هذا رابط التسجيل للأولياء:'],
+               R: ['لم يُعتمد الطلب', r.reason || ''] }[r.state] || ['', ''];
+  app.innerHTML = `<header class="hero"><div class="org">أهل الفجر</div><h1>${esc(r.mosque)}</h1>
+    <div class="chips"><span>${esc(r.city)}</span><span>${daysTxt(r.days)}</span><span>يبدأ ${esc(r.start)}</span></div></header>
+    <div class="card"><h2>${st[0]}</h2><p>${esc(st[1])}</p>
+    ${r.state === 'A' && r.code ? `<div class="link">${esc(regUrl(r.code))}</div><button class="btn light" id="s-copy">نسخ رابط التسجيل</button>` : ''}
+    ${r.state === 'P' ? `<div class="link">${esc(url)}</div>` : ''}
+    <a class="btn dark" href="${esc(BASE)}">الرئيسية</a></div>`;
+  if ($('s-copy')) $('s-copy').onclick = async e => { try { await navigator.clipboard.writeText(regUrl(r.code)); e.target.textContent = 'نُسخ ✓'; } catch { e.target.textContent = 'انسخه من الإطار أعلاه'; } };
+}
+
+/* ───────────────────────── لوحة الجهة ───────────────────────── */
+const GCODE = (qs.get('group') || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+let gKey = store.get('fajr_group_' + GCODE, '');
+async function groupPage(msg) {
+  document.querySelector('main').classList.add('wide');
+  if (!gKey) {
+    app.innerHTML = `<form class="card" id="gf"><h2>لوحة الجهة</h2><label for="g-key">مفتاح الجهة</label><input id="g-key" autocomplete="off" dir="ltr">
+      <button class="btn dark" style="margin-top:14px">دخول</button>${msg ? `<p class="err">${esc(msg)}</p>` : ''}</form>`;
+    $('gf').onsubmit = e => { e.preventDefault(); gKey = $('g-key').value.trim().toLowerCase(); groupPage(); };
+    return;
+  }
+  let G;
+  try { G = await api('group/' + GCODE, { key: gKey }); store.set('fajr_group_' + GCODE, gKey); }
+  catch (e) { if (e.http === 403) { gKey = ''; store.set('fajr_group_' + GCODE, ''); } return groupPage(e.message); }
+  const cs = G.campaigns, tot = cs.reduce((a, c) => a + c.m + c.f, 0), todayP = cs.reduce((a, c) => a + (c.today >= 1 && c.today <= c.days ? c.today_p : 0), 0);
+  app.innerHTML = `<h1>${esc(G.group.name)}</h1><div class="org">لوحة الجهة · ${ar(cs.length)} ${cs.length === 1 ? 'حملة' : 'حملات'}</div>
+    <div class="card"><div class="kpis"><div><b>${ar(cs.length)}</b><span>حملات</span></div><div><b>${ar(tot)}</b><span>مسجّلون</span></div><div><b>${ar(todayP)}</b><span>صلّوا فجر اليوم</span></div></div></div>
+    ${cs.map(c => { const n = c.m + c.f, live = c.today >= 1 && c.today <= c.days, rate = c.due ? Math.round(c.p / c.due * 100) : 0;
+      return `<div class="card camp"><h2>${esc(c.place || c.org)}</h2><p class="muted" style="margin:0">${esc(c.city || '')} · ${c.today < 1 ? 'تبدأ ' + esc(c.start) : c.today > c.days ? 'انتهت' : 'اليوم ' + ar(c.today) + ' من ' + ar(c.days)}${c.reg_open === 'Y' ? '' : ' · التسجيل مغلق'}</p>
+        <div class="kpis"><div><b>${ar(n)}</b><span>مسجّلون</span></div><div><b>${live ? ar(c.today_p) : '—'}</b><span>صلّوا اليوم</span></div><div><b><bdi dir="ltr">${ar(rate)}%</bdi></b><span>الالتزام</span></div></div>
+        <div class="tools"><a class="mini y" href="${esc(regUrl(c.code))}&admin" data-open="${esc(c.code)}">لوحتها</a><button class="mini" data-cp="${esc(regUrl(c.code))}">نسخ رابط التسجيل</button></div></div>`; }).join('') || '<div class="card"><p class="muted">لا حملات بعد لهذه الجهة.</p></div>'}`;
+  // مفتاح الجهة يفتح لوحة كل حملةٍ من حملاتها
+  app.querySelectorAll('[data-open]').forEach(a => a.onclick = () => store.set('fajr_admin_' + a.dataset.open, gKey));
+  app.querySelectorAll('[data-cp]').forEach(b => b.onclick = async () => { try { await navigator.clipboard.writeText(b.dataset.cp); b.textContent = 'نُسخ ✓'; } catch { prompt('الرابط', b.dataset.cp); } });
+}
+
+/* ───────────────────────── التوجيه ───────────────────────── */
+if (qs.get('k')) kidPage(qs.get('k').trim().toLowerCase());
+else if (qs.get('req')) requestStatus(qs.get('req').trim().toLowerCase());
+else if (qs.has('request')) requestPage();
+else if (GCODE) groupPage();
+else if (CODE && qs.has('admin')) adminPage();
+else if (CODE) regPage();
+else landing();
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+}
