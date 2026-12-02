@@ -701,9 +701,9 @@ function renderAdmin() {
   $('a-reg').onclick = () => adminCall({ action: 'REG_OPEN', value: c.reg_open === 'Y' ? 'N' : 'Y' });
   $('a-csv').onclick = () => csv(rows);
   // الشهادات لمن بلغ الحدّ المختار أعلاه (المسجّلون الظاهرون لا المخفيّون) بترتيب الاسم؛ قبل نهاية الحملة تُعرض تجربةً
-  // معاينة شهادةٍ واحدة في أيّ وقت (قبل البدء أيضًا): بأوّل مستحقٍّ، أو باسمٍ مثالٍ وعددِ الحدّ
+  // معاينة شهادةٍ واحدة في أيّ وقت: باسم مشاركٍ حقيقيّ (صاحب أكثر الصلوات)، أو باسمٍ مثالٍ إن لم يسجّل أحد
   $('a-cprev').onclick = () => {
-    const k = kids.filter(x => x.p >= aThr).sort((a, b) => a.name.localeCompare(b.name, 'ar'))[0];
+    const k = kids.slice().sort((a, b) => b.p - a.p || a.name.localeCompare(b.name, 'ar'))[0];
     certs(c, [k || { name: 'اسم المشارك كاملًا', g: gs === 'F' ? 'F' : 'M', p: aThr }], true);
   };
   if ($('a-cert')) $('a-cert').onclick = () => {
@@ -830,7 +830,7 @@ function certs(c, list, preview) {
 body.certon{overflow:hidden}
 @media print{body.certon{background:#fff;overflow:visible}#certs{position:static;overflow:visible}}
 </style>
-<div class="bar"><span>${preview ? 'معاينة: هكذا تبدو الشهادة — الشعار من «صفحة الحملة»، والاسم والعدد لكلّ مستحقٍّ عند الطباعة' : ar(list.length) + ' ' + (list.length === 1 ? 'شهادة' : list.length <= 10 ? 'شهادات' : 'شهادة') + ' — اختر «حفظ بصيغة PDF» من نافذة الطباعة'}</span>${preview ? '' : '<button type="button" id="ct-p">طباعة / حفظ PDF</button>'}<button type="button" class="bk" id="ct-x">رجوع</button></div>
+<div class="bar"><span>${preview ? 'معاينة: هكذا تبدو الشهادة باسم مشاركٍ حقيقيّ وعدد صلواته حتى الآن — والشعار من «صفحة الحملة»' : ar(list.length) + ' ' + (list.length === 1 ? 'شهادة' : list.length <= 10 ? 'شهادات' : 'شهادة') + ' — اختر «حفظ بصيغة PDF» من نافذة الطباعة'}</span>${preview ? '' : '<button type="button" id="ct-p">طباعة / حفظ PDF</button>'}<button type="button" class="bk" id="ct-x">رجوع</button></div>
 ${list.map(page).join('')}`;
   document.body.appendChild(box);
   document.body.classList.add('certon');
