@@ -183,8 +183,8 @@ td.n{font-variant-numeric:tabular-nums;white-space:nowrap}
 .stack td.nm::before,.stack td.acts::before{content:none}}
 .arow{display:flex;align-items:center;gap:10px;margin:8px 0 12px;color:#cfe5e1;font-size:13px}
 .arow .mini{padding:7px 14px}
-.tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px;background:#123b43;border-radius:16px;padding:5px;margin:0 0 12px;position:sticky;top:6px;z-index:15;box-shadow:0 4px 14px rgba(2,14,18,.45)}
-.tabs button{border:0;border-radius:12px;padding:11px 6px;background:transparent;color:#e4f3f0;font:600 15px "IBM Plex Sans Arabic",sans-serif;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap}
+.tabs{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:4px;background:#123b43;border-radius:16px;padding:5px;margin:0 0 12px;position:sticky;top:6px;z-index:15;box-shadow:0 4px 14px rgba(2,14,18,.45)}
+.tabs button{border:0;border-radius:12px;padding:10px 4px;background:transparent;color:#e4f3f0;font:600 13.5px/1.3 "IBM Plex Sans Arabic",sans-serif;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap}
 .tabs button small{font-size:12px;opacity:.8}
 .tabs button i{font-style:normal;font-size:11.5px;background:#f0c05a;color:#14454c;border-radius:999px;padding:1px 7px}
 .tabs button[aria-selected="true"]{background:#fff;color:#14454c;box-shadow:0 2px 8px rgba(4,20,26,.25)}
@@ -195,3 +195,20 @@ h3.sub{font-size:15px;margin:16px 0 6px}
 .more{display:block;width:100%;margin-top:4px;padding:10px}
 .ftop{position:fixed;bottom:16px;left:16px;z-index:20;border:0;border-radius:999px;padding:10px 16px;background:#14454c;color:#fff;font:600 14px "IBM Plex Sans Arabic",sans-serif;box-shadow:0 6px 18px rgba(6,30,36,.35);cursor:pointer}
 .ftop[hidden]{display:none}
+/* 🖼 صفحة الحملة: الشعار والإعلانات والتعليمات */
+.clogo{display:block;width:76px;height:76px;object-fit:contain;margin:0 auto 8px;border-radius:18px;background:#fff;padding:6px;box-shadow:0 4px 14px rgba(2,14,18,.35)}
+.clogo.sm{width:56px;height:56px;border-radius:14px;padding:4px;margin-bottom:6px}
+.rules{color:var(--ink)}
+.rules summary{cursor:pointer;font:700 17px "Reem Kufi",sans-serif;list-style-position:inside}
+.rules ol{margin:10px 0 0;padding:0 22px 0 0}
+.rules li{padding:5px 0;border-bottom:1px solid #e6f1ef;font-size:15px;line-height:1.7}
+.rules li:last-child{border-bottom:0}
+.kidinfo{margin-top:16px}
+.kidinfo .pcard{margin-top:0;margin-bottom:12px}
+.mgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px;margin-top:10px}
+.mslot{display:flex;flex-direction:column;gap:6px;border:1px solid var(--line);border-radius:16px;padding:12px}
+.mslot .muted{font-size:13px}
+.mlogo{width:96px;height:96px;object-fit:contain;border-radius:14px;background:#f1f8f7}
+.mposter{width:100%;max-height:220px;object-fit:contain;border-radius:12px;background:#f1f8f7}
+.mnone{border:2px dashed var(--line);border-radius:12px;padding:22px 10px;text-align:center;color:var(--soft);font-size:14px}
+.mfile{cursor:pointer;display:inline-block}

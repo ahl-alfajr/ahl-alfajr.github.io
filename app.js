@@ -15,6 +15,16 @@ const BASE = location.origin + location.pathname;
 const regUrl = code => BASE + '?c=' + code;
 // إعدادات الحملة (CONFIG في الخادم) بقيمٍ افتراضية
 const cfgOf = c => Object.assign({ genders: 'MF', f_place: 'N', age_max: 25 }, (c && c.config) || {});
+// 🖼 صور الحملة التي رفعها مشرفها (الشعار والإعلانان) — رقمٌ جديد مع كل رفع
+const mediaUrl = id => API + 'm/' + encodeURIComponent(id);
+const mediaOf = (c, kind) => { const id = c && c.media && c.media[kind]; return id ? mediaUrl(id) : null; };
+const logoHtml = c => { const u = mediaOf(c, 'logo'); return u ? `<img class="clogo" src="${esc(u)}" alt="">` : ''; };
+// 📋 تعليمات الحملة (يكتبها المشرف سطرًا سطرًا) ⇒ قائمة
+function rulesHtml(c, open) {
+  const lines = String(cfgOf(c).rules || '').split('\n').map(s => s.trim().replace(/^[-•*\d.)\s]+/, '')).filter(Boolean);
+  if (!lines.length) return '';
+  return `<details class="card rules"${open ? ' open' : ''}><summary>تعليمات الحملة</summary><ol>${lines.map(l => `<li>${esc(l)}</li>`).join('')}</ol></details>`;
+}
 // عدد الأيام بالعربية: يومًا واحدًا · يومين · ثلاثة أيام · أربعين يومًا
 const daysTxt = n => n === 1 ? 'يومًا واحدًا' : n === 2 ? 'يومين' : (n >= 3 && n <= 10) ? ar(n) + ' أيام' : ar(n) + ' يومًا';
 // محطّات التشجيع: الربع والنصف وثلاثة الأرباع (عشرٌ وعشرون وثلاثون في الأربعين)
@@ -206,7 +216,7 @@ function renderKid(token) {
   const started = M.T >= 1, done = M.T > M.N;
   const todayDt = dayDate(M.c.start, Math.max(1, Math.min(M.T, M.N)));
   let dayTxt = done ? 'اكتملت الأيام' : started ? `اليوم ${ar(M.T)} من ${ar(M.N)}` : 'لم تبدأ بعد';
-  let h = `<div class="top"><span>${esc(M.c.title)}</span><span>${started && !done ? esc(hijri(todayDt)) : ''}</span></div>
+  let h = `${logoHtml(M.c).replace('class="clogo"', 'class="clogo sm"')}<div class="top"><span>${esc(M.c.title)}</span><span>${started && !done ? esc(hijri(todayDt)) : ''}</span></div>
   <div class="who">${esc(K.kid.name)}</div>
   ${kRename ? `<div class="rename"><label for="rn">الاسم كاملًا كما يُكتب في الشهادة</label>
     <input id="rn" value="${esc(K.kid.name)}" maxlength="120" autocomplete="off">
@@ -262,10 +272,13 @@ function renderKid(token) {
     }
   }
   if (kErr) h += `<p class="err" style="color:#ffd2c6;text-align:center">${esc(kErr)}</p>`;
+  const kp = [posterHtml(false, K.kid.gender, M.c)].join('');
+  h += `<div class="kidinfo">${kp}${rulesHtml(M.c, false)}</div>`;
   h += `<div class="legend"><span><i style="background:#f5c04a"></i>صلّى</span><span><i style="background:#e27a62"></i>فاتته</span><span><i style="background:#b9a5f0"></i>عذر</span></div>
     <div class="foot">${esc(M.c.org || '')}<br><a href="${esc(BASE)}">أبناؤنا</a> · <a href="${esc(regUrl(M.c.code))}&new=1">تسجيل آخر</a></div>`;
   app.innerHTML = h;
 
+  bindPosters(M.c);
   app.querySelectorAll('[data-mk]').forEach(b => b.onclick = () => { const [d, s] = b.dataset.mk.split(':'); mark(token, +d, s, null); });
   app.querySelectorAll('[data-ex]').forEach(b => b.onclick = () => { kExcuse = +b.dataset.ex; renderKid(token); $('exnote')?.focus(); });
   if ($('excancel')) $('excancel').onclick = () => { kExcuse = null; renderKid(token); };
@@ -312,7 +325,7 @@ function head() {
   const c = C.campaign, s = dayDate(c.start, 1);
   const when = c.today < 1 ? `يبدأ فجر ${fmtG.format(s)}` : c.today > c.days ? 'انتهت المبادرة' : `اليوم ${ar(c.today)} من ${ar(c.days)}`;
   const where = c.kind === 'mosque' && c.place ? c.place.name + (c.city ? ' · ' + c.city : '') : (c.city || '');
-  return `<header class="hero"><div class="org">${esc(c.org || '')}${c.group ? ' · ' + esc(c.group) : ''}</div><h1>${esc(c.title)}</h1>
+  return `<header class="hero">${logoHtml(c)}<div class="org">${esc(c.org || '')}${c.group ? ' · ' + esc(c.group) : ''}</div><h1>${esc(c.title)}</h1>
   ${where && where !== c.org ? `<div class="org">${esc(where)}</div>` : ''}
   <div class="chips"><span>${esc(when)}</span><span>${daysTxt(c.days)} متتالية</span>${c.today < 1 ? `<span>${esc(hijri(s))}</span>` : ''}</div></header>`;
 }
@@ -323,22 +336,24 @@ const ICON = {
 
 // 📜 إعلان الحملة (اختياريّ): من إعداداتها poster_m · poster_f (+ poster_m_full · poster_f_full للنافذة)
 //    رابطٌ https كامل، أو ملفٌّ في posters/ بالموقع. بلا إعلان ⇒ لا بطاقة.
-function posterOf(g) {
-  const cf = cfgOf(C && C.campaign), k = g === 'F' ? 'f' : 'm', src = cf['poster_' + k];
+function posterOf(g, camp) {
+  const c = camp || (C && C.campaign), cf = cfgOf(c), k = g === 'F' ? 'f' : 'm', t = g === 'F' ? 'إعلان نساء الفجر' : 'إعلان رجال الفجر';
+  const up = mediaOf(c, 'poster_' + k);                 // ما رفعه المشرف أوّلًا
+  if (up) return { src: up, full: null, t, alt: t };
+  const src = cf['poster_' + k];
   if (!src || !/^(https:\/\/|posters\/)[^"'<>\s]+$/.test(src)) return null;
   const full = cf['poster_' + k + '_full'];
-  return { src, full: full && /^(https:\/\/|posters\/)[^"'<>\s]+$/.test(full) ? full : null,
-           t: g === 'F' ? 'تعليمات نساء الفجر' : 'تعليمات رجال الفجر', alt: cf['poster_' + k + '_alt'] || '' };
+  return { src, full: full && /^(https:\/\/|posters\/)[^"'<>\s]+$/.test(full) ? full : null, t, alt: cf['poster_' + k + '_alt'] || t };
 }
 // بطاقةٌ مضغوطة: رأس الإعلان + «اقرأ التعليمات كاملة» ⇒ نافذةٌ فوق الصفحة (لا صفحةٌ جديدة)
-function posterHtml(open, g) {
-  const p = posterOf(g);
+function posterHtml(open, g, camp) {
+  const p = posterOf(g, camp);
   if (!p) return '';
   return `<button type="button" class="pcard${open ? '' : ' small'}" data-poster="${g === 'F' ? 'F' : 'M'}" aria-label="${esc(p.t)}">
-    <img src="${esc(p.src)}" alt="" loading="lazy"><span class="pbar"><b>${p.t}</b><span>اقرأ التعليمات كاملة ‹</span></span></button>`;
+    <img src="${esc(p.src)}" alt="" loading="lazy"><span class="pbar"><b>${p.t}</b><span>اعرضه كاملًا ‹</span></span></button>`;
 }
-function bindPosters() {
-  app.querySelectorAll('[data-poster]').forEach(b => b.onclick = () => { const p = posterOf(b.dataset.poster); if (p) openLightbox(p.full || p.src, p.alt); });
+function bindPosters(camp) {
+  app.querySelectorAll('[data-poster]').forEach(b => b.onclick = () => { const p = posterOf(b.dataset.poster, camp); if (p) openLightbox(p.full || p.src, p.alt); });
 }
 
 /* نافذة الصورة: تكبيرٌ بإصبعين أو بلمستين أو بالزرّ، و«رجوع» الجوال يغلقها */
@@ -384,7 +399,7 @@ function closeLightbox() { if (lb) { lb.hidden = true; document.body.style.overf
 
 function homeList(mine) {
   const gs = [...new Set(mine.map(k => k.g || 'M'))].sort().reverse();
-  app.innerHTML = `${head()}${gs.map(g => posterHtml(false, g)).join('')}<div class="card"><h2>أبناؤنا</h2><p class="muted">المسجّلون من هذا الجوال — اضغط الاسم لفتح صفحته</p>
+  app.innerHTML = `${head()}${gs.map(g => posterHtml(false, g)).join('')}${rulesHtml(C.campaign, false)}<div class="card"><h2>أبناؤنا</h2><p class="muted">المسجّلون من هذا الجوال — اضغط الاسم لفتح صفحته</p>
     <div class="kids">${mine.map(k => `<a href="${esc(BASE)}?k=${esc(k.t)}"><span>${esc(k.n)}</span><span>‹</span></a>`).join('')}</div>
     <a class="btn dark" style="margin-top:14px" href="${esc(regUrl(CODE))}&new=1">${gendersTxt(cfgOf(C.campaign).genders, 'another')}</a></div>`;
   bindPosters();
@@ -420,14 +435,14 @@ function renderReg(msg) {
       <li><b>سجّل مرّةً واحدة</b><span>اسم المشارك وعمره وجوال وليّ الأمر، فتصلك صفحته الخاصّة.</span></li>
       <li><b>علِّم الفجر كل صباح</b><span>بلمسة: صلّى، أو فاتته، أو له عذر — وتضيء خانةٌ في دائرة الأيام.</span></li>
       <li><b>أكمل ${daysTxt(c.days)}</b><span>والملتزمون يُكرَّمون في ختام الحملة بإذن الله.</span></li></ol></section>`;
-    app.innerHTML = `${head()}${choose}${how}`;
+    app.innerHTML = `${head()}${choose}${rulesHtml(c, true)}${how}`;
     // لا قفز بعد الاختيار: الإعلان والنموذج يظهران تحته في مكانه، والقفز كان يُخفي الاختيار والإعلان
     ['M', 'F'].forEach(g => $('g-' + g).onclick = () => { f.g = g; renderReg(); });
     return;
   }
   const askPlace = f.g === 'M' || cf.f_place === 'Y';
   const dial = C.dials.find(d => d.dial === f.dial);
-  app.innerHTML = `${head()}${choose}${posterHtml(true, f.g)}<form class="card" id="rf" novalidate>
+  app.innerHTML = `${head()}${choose}${posterHtml(true, f.g)}${rulesHtml(c, !both)}<form class="card" id="rf" novalidate>
     <h2>تسجيل ${f.g === 'F' ? 'طالبة في نساء الفجر' : 'طالبٍ في رجال الفجر'}</h2><p class="muted" style="margin:0">يملؤه وليّ الأمر مرّةً واحدة، ثم يصله رابط الصفحة الخاصّة</p>${late}
     <label for="r-name">${f.g === 'F' ? 'اسم الطالبة كاملًا' : 'اسم الطالب كاملًا'}</label><input id="r-name" autocomplete="name" value="${esc(f.name)}" placeholder="${f.g === 'F' ? 'مثل: مريم أحمد محمود' : 'مثل: محمد أحمد محمود'} — ثلاثة أسماءٍ فأكثر">
     <label for="r-age">العمر</label><input id="r-age" inputmode="numeric" value="${esc(f.age)}" placeholder="بالسنوات" style="max-width:140px">
@@ -586,9 +601,11 @@ async function adminCall(extra) {
     if (aThr === null) aThr = Math.min(A.campaign.days, +cfgOf(A.campaign).honor || A.campaign.days);
     aAt = new Date();
     renderAdmin();
+    return true;
   } catch (e) {
-    if (/مفتاح/.test(e.message)) { store.set('fajr_admin_' + CODE, ''); aKey = ''; return adminLogin(e.message); }
+    if (/مفتاح/.test(e.message)) { store.set('fajr_admin_' + CODE, ''); aKey = ''; adminLogin(e.message); return false; }
     aMsg = e.message; if (A) renderAdmin(); else adminLogin(e.message);
+    return false;
   }
 }
 function renderAdmin() {
@@ -636,8 +653,10 @@ function renderAdmin() {
   <div class="tabs" role="tablist">
     <button type="button" role="tab" data-tab="kids" aria-selected="${aTab === 'kids'}">المسجّلون <small>${ar(kids.length)}</small></button>
     ${mosque ? '' : `<button type="button" role="tab" data-tab="places" aria-selected="${aTab === 'places'}">المساجد <small>${ar(approved.length)}</small>${pending.length ? `<i>${ar(pending.length)} تنتظر</i>` : ''}</button>`}
-    <button type="button" role="tab" data-tab="add" aria-selected="${aTab === 'add'}">سجّل مشاركًا</button></div>
+    <button type="button" role="tab" data-tab="add" aria-selected="${aTab === 'add'}">سجّل مشاركًا</button>
+    <button type="button" role="tab" data-tab="page" aria-selected="${aTab === 'page'}">صفحة الحملة</button></div>
   ${aTab === 'add' ? addKidHtml(c) : ''}
+  ${aTab === 'page' ? pageHtml(c) : ''}
   ${aTab === 'places' ? `<div class="card"><h2>المساجد</h2>
     ${pending.length ? `<p class="muted">أضافها الأولياء وتنتظر الاعتماد (${ar(pending.length)}):</p>` + pending.map(p => `<div class="pend"><span>${esc(p.name)} <small class="muted">· ${esc(p.city)} · ${ar(p.kids)}</small></span>
       <span class="a"><button class="mini y" data-ap="${p.id}">اعتماد</button><select data-mg="${p.id}"><option value="">دمج في…</option>${approved.map(x => `<option value="${x.id}">${esc(x.name)} · ${esc(x.city)}</option>`).join('')}</select></span></div>`).join('') : '<p class="muted">لا مساجد تنتظر الاعتماد.</p>'}
@@ -669,6 +688,7 @@ function renderAdmin() {
   $('guide').ontoggle = e => { aGuide = e.target.open; };
   $('g-copy').onclick = async e => { try { await navigator.clipboard.writeText(regUrl(CODE)); e.target.textContent = 'نُسخ ✓'; } catch { e.target.textContent = 'انسخه من الإطار أعلاه'; } };
   bindAddKid(c);
+  bindPage(c);
   $('thr').oninput = e => { aThr = +e.target.value; renderAdmin(); $('thr').focus(); };
   $('a-reg').onclick = () => adminCall({ action: 'REG_OPEN', value: c.reg_open === 'Y' ? 'N' : 'Y' });
   $('a-csv').onclick = () => csv(rows);
@@ -782,6 +802,67 @@ function bindAddKid(c) {
     } catch (x) { aF.err = x.message; }
     renderAdmin();
     $('ak-name') && $('ak-name').focus();
+  };
+}
+
+/* ─────────── صفحة الحملة: الشعار والإعلانان والتعليمات (يراها الأولياء) ─────────── */
+let pBusy = '';
+function pageHtml(c) {
+  const cf = cfgOf(c), gs = cf.genders;
+  const slot = (kind, title, hint) => {
+    const u = mediaOf(c, kind);
+    return `<div class="mslot"><b>${title}</b><span class="muted">${hint}</span>
+      ${u ? `<img src="${esc(u)}" alt="" class="${kind === 'logo' ? 'mlogo' : 'mposter'}">` : '<div class="mnone">لا صورة بعد</div>'}
+      <div class="tools"><label class="mini y mfile">${pBusy === kind ? 'جارٍ الرفع…' : u ? 'تغيير الصورة' : 'اختر صورة'}<input type="file" accept="image/*" data-up="${kind}" hidden${pBusy ? ' disabled' : ''}></label>
+      ${u ? `<button type="button" class="mini r" data-del="${kind}">حذف</button>` : ''}</div></div>`;
+  };
+  return `<div class="card"><h2>صفحة الحملة</h2><p class="muted">ما تضعه هنا يظهر للأولياء في صفحة التسجيل وصفحة كل طفل.</p>
+    <div class="mgrid">${slot('logo', 'شعار المسجد أو الحملة', 'يظهر أعلى الصفحات')}
+    ${gs.includes('M') ? slot('poster_m', 'إعلان رجال الفجر', 'صورة الإعلان كما تنشرونه') : ''}
+    ${gs.includes('F') ? slot('poster_f', 'إعلان نساء الفجر', 'صورة الإعلان كما تنشرونه') : ''}</div>
+    <form id="pg" style="margin-top:14px">
+      <label for="pg-rules">تعليمات الحملة <span class="muted">— كل تعليمةٍ في سطر</span></label>
+      <textarea id="pg-rules" maxlength="3000" style="min-height:150px" placeholder="المحافظة على صلاة الفجر جماعةً في المسجد&#10;وليّ الأمر يعلّم كل يومٍ بصدق&#10;من تعذّر حضوره لعذرٍ يكتبه في «لي عذر»">${esc(cf.rules || '')}</textarea>
+      <label for="pg-support">للتواصل <span class="muted">— يظهر في دليل الاستخدام</span></label>
+      <input id="pg-support" maxlength="200" value="${esc(cf.support || '')}" placeholder="مثل: راسل إمام المسجد على 0599…">
+      <label for="pg-honor">حدّ التكريم <span class="muted">— من صلّى هذا العدد فأكثر (فارغ = كل الأيام)</span></label>
+      <input id="pg-honor" inputmode="numeric" value="${esc(cf.honor || '')}" style="max-width:140px" placeholder="${ar(c.days)}">
+      <button class="btn dark" id="pg-go" style="margin-top:14px">حفظ</button></form></div>`;
+}
+// تصغير الصورة في المتصفّح قبل الرفع: الإعلان حتى 1600 بكسل JPEG، والشعار 384 PNG (يحفظ الشفافية)
+function shrink(file, kind) {
+  return new Promise((ok, no) => {
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => {
+      const max = kind === 'logo' ? 384 : 1600, s = Math.min(1, max / Math.max(img.width, img.height));
+      const cv = document.createElement('canvas'); cv.width = Math.round(img.width * s); cv.height = Math.round(img.height * s);
+      const cx = cv.getContext('2d');
+      if (kind !== 'logo') { cx.fillStyle = '#fff'; cx.fillRect(0, 0, cv.width, cv.height); }
+      cx.drawImage(img, 0, 0, cv.width, cv.height); URL.revokeObjectURL(url);
+      let d = kind === 'logo' ? cv.toDataURL('image/png') : cv.toDataURL('image/jpeg', .82);
+      for (let q = .72; d.length > 1200000 && q > .3; q -= .1) d = cv.toDataURL('image/jpeg', q);
+      ok(d.slice(d.indexOf(',') + 1));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); no(new Error('تعذّر فتح الصورة — اختر صورة JPG أو PNG')); };
+    img.src = url;
+  });
+}
+function bindPage(c) {
+  if (!$('pg')) return;
+  app.querySelectorAll('[data-up]').forEach(inp => inp.onchange = async () => {
+    const f = inp.files && inp.files[0], kind = inp.dataset.up;
+    if (!f) return;
+    pBusy = kind; renderAdmin();
+    try { const data = await shrink(f, kind); await adminCall({ action: 'MEDIA_SET', kind, data }); }
+    catch (e) { aMsg = e.message; }
+    pBusy = ''; renderAdmin();
+  });
+  app.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { if (confirm('حذف هذه الصورة؟')) adminCall({ action: 'MEDIA_DEL', kind: b.dataset.del }); });
+  $('pg').onsubmit = e => {
+    e.preventDefault();
+    $('pg-go').disabled = true; $('pg-go').textContent = 'جارٍ الحفظ…';
+    adminCall({ action: 'CONFIG_SET', rules: $('pg-rules').value, support: $('pg-support').value, honor: $('pg-honor').value.trim() })
+      .then(ok => { if (ok) { aMsg = 'حُفظت صفحة الحملة ✓'; renderAdmin(); } });
   };
 }
 
