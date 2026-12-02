@@ -643,7 +643,7 @@ function renderAdmin() {
     <div class="grid2" style="margin-top:14px">
       <div><b>مستحقّو التكريم</b><label for="thr" style="margin:6px 0">من صلّى <b>${ar(aThr)}</b> فجرًا فأكثر: <b>${ar(elig)}</b> ${elig === 1 ? 'مشارك' : 'مشاركًا'}</label>
         <input type="range" id="thr" min="${Math.max(1, N - 15)}" max="${N}" value="${aThr}" style="padding:0;border:0;accent-color:#2a8c80">
-        <div class="tools"><button class="mini y" id="a-cert"${elig ? '' : ' disabled'}>🏅 شهادات المستحقّين (${ar(elig)})</button><button class="mini" id="a-csv">تنزيل الكشف (CSV)</button>
+        <div class="tools">${elig ? `<button class="mini y" id="a-cert">🏅 شهادات المستحقّين (${ar(elig)})</button>` : ''}<button class="mini" id="a-cprev">👁 معاينة الشهادة</button><button class="mini" id="a-csv">تنزيل الكشف (CSV)</button>
         <button class="mini ${c.reg_open === 'Y' ? 'r' : 'y'}" id="a-reg">${c.reg_open === 'Y' ? 'إغلاق التسجيل' : 'فتح التسجيل'}</button></div></div>
       <div><b>الصلاة يومًا بيوم</b> <span class="muted">(من ${ar(kids.length)})</span>
         ${T < 1 ? '<p class="muted">لم تبدأ بعد</p>' : (() => { const last = days[days.length - 1]; const pc = Math.round(last.p / mx * 100);
@@ -701,7 +701,12 @@ function renderAdmin() {
   $('a-reg').onclick = () => adminCall({ action: 'REG_OPEN', value: c.reg_open === 'Y' ? 'N' : 'Y' });
   $('a-csv').onclick = () => csv(rows);
   // الشهادات لمن بلغ الحدّ المختار أعلاه (المسجّلون الظاهرون لا المخفيّون) بترتيب الاسم؛ قبل نهاية الحملة تُعرض تجربةً
-  $('a-cert').onclick = () => {
+  // معاينة شهادةٍ واحدة في أيّ وقت (قبل البدء أيضًا): بأوّل مستحقٍّ، أو باسمٍ مثالٍ وعددِ الحدّ
+  $('a-cprev').onclick = () => {
+    const k = kids.filter(x => x.p >= aThr).sort((a, b) => a.name.localeCompare(b.name, 'ar'))[0];
+    certs(c, [k || { name: 'اسم المشارك كاملًا', g: gs === 'F' ? 'F' : 'M', p: aThr }], true);
+  };
+  if ($('a-cert')) $('a-cert').onclick = () => {
     if (c.today <= N && !confirm('الحملة لم تنتهِ بعد، فالعدد قد يزيد. أتعرض الشهادات الآن للمعاينة؟')) return;
     certs(c, kids.filter(k => k.p >= aThr).sort((a, b) => a.name.localeCompare(b.name, 'ar')));
   };
@@ -774,7 +779,7 @@ function csv(rows) {
 
 /* ─────────── 🏅 شهادات المستحقّين: صفحةٌ لكلٍّ، تُطبع أو تُحفظ PDF من المتصفّح ─────────── */
 const fmtCert = new Intl.DateTimeFormat('ar-u-nu-latn', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
-function certs(c, list) {
+function certs(c, list, preview) {
   const N = c.days, end = dayDate(c.start, N), logo = mediaOf(c, 'logo');
   const where = [c.kind === 'mosque' && c.place && c.place !== c.org ? c.place : '', c.city].filter(Boolean).join(' · ');
   const page = k => {
@@ -825,7 +830,7 @@ function certs(c, list) {
 body.certon{overflow:hidden}
 @media print{body.certon{background:#fff;overflow:visible}#certs{position:static;overflow:visible}}
 </style>
-<div class="bar"><span>${ar(list.length)} ${list.length === 1 ? 'شهادة' : list.length <= 10 ? 'شهادات' : 'شهادة'} — اختر «حفظ بصيغة PDF» من نافذة الطباعة</span><button type="button" id="ct-p">طباعة / حفظ PDF</button><button type="button" class="bk" id="ct-x">رجوع</button></div>
+<div class="bar"><span>${preview ? 'معاينة: هكذا تبدو الشهادة — الشعار من «صفحة الحملة»، والاسم والعدد لكلّ مستحقٍّ عند الطباعة' : ar(list.length) + ' ' + (list.length === 1 ? 'شهادة' : list.length <= 10 ? 'شهادات' : 'شهادة') + ' — اختر «حفظ بصيغة PDF» من نافذة الطباعة'}</span>${preview ? '' : '<button type="button" id="ct-p">طباعة / حفظ PDF</button>'}<button type="button" class="bk" id="ct-x">رجوع</button></div>
 ${list.map(page).join('')}`;
   document.body.appendChild(box);
   document.body.classList.add('certon');
@@ -833,7 +838,7 @@ ${list.map(page).join('')}`;
   const fit = () => { const z = Math.min(1, (innerWidth - 16) / 1123); box.querySelectorAll('.c').forEach(x => x.style.zoom = z); };
   fit(); addEventListener('resize', fit); box._fit = fit;
   $('ct-x').onclick = closeCerts;
-  $('ct-p').onclick = () => print();
+  if ($('ct-p')) $('ct-p').onclick = () => print();
 }
 function closeCerts() {
   const b = $('certs'); if (!b) return;
