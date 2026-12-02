@@ -267,12 +267,15 @@ function renderKid(token) {
       else if (tv === 'E') { t1 = w(...EXCUSE[0]); t2 = w(...EXCUSE[1]); }
       else { const x = COMFORT[M.T % COMFORT.length]; t1 = w(...x[0]); t2 = w(...x[1]); }
       if (tv === 'P' && !mile && M.T % 3 === 0) t1 = t1.replace(/!$/, '') + ' يا ' + nm + '!';
+      const ver = (K.kid.verified || []).includes(M.T);
       h += `<div class="cheer ${tv === 'P' ? 'yes' : tv === 'E' ? 'exc' : 'soft'}"><b>${esc(t1)}</b><span>${esc(t2)}</span></div>
-        <button class="btn ghost" data-mk="${M.T}:C">تصحيح تعليم اليوم</button>`;
+        ${ver ? `<div class="note">✔ ${w('أكّد مشرف المسجد حضورك اليوم', 'أكّدت المشرفة حضوركِ اليوم')}</div>` : `<button class="btn ghost" data-mk="${M.T}:C">تصحيح تعليم اليوم</button>`}`;
     }
   }
   if (kErr) h += `<p class="err" style="color:#ffd2c6;text-align:center">${esc(kErr)}</p>`;
-  const kp = [posterHtml(false, K.kid.gender, M.c)].join('');
+  const nv = (K.kid.verified || []).length;
+  if (nv || K.kid.n) h += `<p class="note">${K.kid.n ? 'رقمك في التفقّد: <b>' + ar(K.kid.n) + '</b>' : ''}${nv && K.kid.n ? ' · ' : ''}${nv ? '✔ أكّد المشرف حضورك ' + daysTxt(nv) : ''}</p>`;
+  const kp = posterHtml(false, K.kid.gender, M.c);
   h += `<div class="kidinfo">${kp}${rulesHtml(M.c, false)}</div>`;
   h += `<div class="legend"><span><i style="background:#f5c04a"></i>صلّى</span><span><i style="background:#e27a62"></i>فاتته</span><span><i style="background:#b9a5f0"></i>عذر</span></div>
     <div class="foot">${esc(M.c.org || '')}<br><a href="${esc(BASE)}">أبناؤنا</a> · <a href="${esc(regUrl(M.c.code))}&new=1">تسجيل آخر</a></div>`;
@@ -631,7 +634,7 @@ function renderAdmin() {
   const days = []; for (let i = 1; i <= T; i++) days.push(A.daily.find(d => d.d === i) || { d: i, p: 0 });
   const mx = Math.max(1, kids.length);
   app.innerHTML = `<h1>${esc(c.title)}</h1><div class="org">${esc(c.org || '')}${mosque && c.place && c.place !== c.org ? ' · ' + esc(c.place) : ''}${c.city ? ' · ' + esc(c.city) : ''} · البداية <bdi dir="ltr">${esc(c.start)}</bdi> ·${c.today < 1 ? 'لم تبدأ' : c.today > N ? 'انتهت' : 'اليوم ' + ar(c.today) + ' من ' + ar(N)}${A.via === 'group' ? ' · بمفتاح الجهة' : ''}</div>
-  <div class="arow"><button type="button" class="mini y" id="a-ref">↻ تحديث</button><span>آخر تحديث ${aAt ? aAt.toLocaleTimeString('ar-u-nu-latn', { hour: 'numeric', minute: '2-digit' }) : ''}</span></div>
+  <div class="arow"><button type="button" class="mini y" id="a-ref">↻ تحديث</button><a class="mini y" href="${esc(regUrl(CODE))}&check" id="a-check">✔ التفقّد في المسجد</a><span>آخر تحديث ${aAt ? aAt.toLocaleTimeString('ar-u-nu-latn', { hour: 'numeric', minute: '2-digit' }) : ''}</span></div>
   ${aMsg ? `<p class="err" style="color:#ffd2c6">${esc(aMsg)}</p>` : ''}
   ${guideHtml(c)}
   <div class="card">
@@ -654,8 +657,10 @@ function renderAdmin() {
   <div class="tabs" role="tablist">
     <button type="button" role="tab" data-tab="kids" aria-selected="${aTab === 'kids'}">المسجّلون <small>${ar(kids.length)}</small></button>
     ${mosque ? '' : `<button type="button" role="tab" data-tab="places" aria-selected="${aTab === 'places'}">المساجد <small>${ar(approved.length)}</small>${pending.length ? `<i>${ar(pending.length)} تنتظر</i>` : ''}</button>`}
+    <button type="button" role="tab" data-tab="teams" aria-selected="${aTab === 'teams'}">المجموعات <small>${ar((A.teams || []).length)}</small></button>
     <button type="button" role="tab" data-tab="add" aria-selected="${aTab === 'add'}">سجّل مشاركًا</button>
     <button type="button" role="tab" data-tab="page" aria-selected="${aTab === 'page'}">صفحة الحملة</button></div>
+  ${aTab === 'teams' ? teamsHtml(c) : ''}
   ${aTab === 'add' ? addKidHtml(c) : ''}
   ${aTab === 'page' ? pageHtml(c) : ''}
   ${aTab === 'places' ? `<div class="card"><h2>المساجد</h2>
@@ -677,7 +682,7 @@ function renderAdmin() {
     ${aDup ? '<p class="muted">لعلّ الابن نفسه سُجّل مرّتين باسمٍ مكتوبٍ بصيغتين. تأكّد من وليّه، ثم أبقِ التسجيل الذي يعلّم منه وأخفِ الآخر (رابط المخفيّ يتوقّف).</p>' : ''}
     <p class="muted" id="f-n">${rows.length > aLim ? 'يظهر ' + ar(aLim) + ' من ' + ar(rows.length) : ar(rows.length) + (rows.length === 1 ? ' مسجّل' : ' مسجّلًا')}${aQ || aG || aPlace ? ' (بحسب البحث)' : ''}</p>
     <div class="scroll"><table class="stack"><thead><tr><th>الاسم</th><th>المسجد</th><th>صلّى</th><th>فاتته</th><th>عذر</th><th>الجوال</th><th></th></tr></thead><tbody>
-    ${rows.slice(0, aLim).map(k => `<tr style="${k.active === 'Y' ? '' : 'opacity:.45'}"><td class="nm">${esc(k.name)}<br><small class="muted">${k.g === 'F' ? 'نساء الفجر' : 'رجال الفجر'}${k.age ? ' · ' + ar(k.age) + ' سنة' : ''}</small></td><td class="pl" data-l="المسجد">${esc(k.place || '—')}</td>
+    ${rows.slice(0, aLim).map(k => `<tr style="${k.active === 'Y' ? '' : 'opacity:.45'}"><td class="nm"><span class="knum">${ar(k.n)}</span> ${esc(k.name)}<br><small class="muted">${gs === 'MF' ? (k.g === 'F' ? 'نساء الفجر · ' : 'رجال الفجر · ') : ''}${k.age ? ar(k.age) + ' سنة' : ''}${k.team ? ' · ' + esc(((A.teams || []).find(t => t.id === k.team) || {}).name || '') : ''}${k.v ? ' · ✔ أكّده المشرف ' + ar(k.v) : ''}</small></td><td class="pl" data-l="المسجد">${esc(k.place || '—')}</td>
       <td class="n st" data-l="صلّى"><b>${ar(k.p)}</b></td><td class="n st" data-l="فاتته">${ar(k.m)}</td><td class="n st" data-l="عذر">${ar(k.e)}</td>
       <td class="n mb" data-l="الجوال"><a dir="ltr" href="https://wa.me/${esc(k.mobile)}">+${esc(k.mobile)}</a></td>
       <td class="acts"><a class="mini" href="https://wa.me/${esc(k.mobile)}?text=${encodeURIComponent('السلام عليكم، هذا رابط صفحة ' + k.name + ' في ' + c.title + '، يعلّم منه صلاة الفجر كل صباح:\n' + BASE + '?k=' + k.token)}">أرسل رابطه لوليّه</a> <button class="mini" data-cp="${esc(k.token)}">نسخ رابطه</button>${k.active === 'Y' ? ` <button class="mini" data-rn="${k.id}">تعديل الاسم</button>` : ''} <button class="mini ${k.active === 'Y' ? 'r' : 'y'}" data-hd="${k.id}" data-act="${k.active}">${k.active === 'Y' ? 'إخفاء' : 'إظهار'}</button></td></tr>`).join('') || '<tr><td colspan="8" class="muted">لا أحد بعد</td></tr>'}
@@ -690,6 +695,7 @@ function renderAdmin() {
   $('g-copy').onclick = async e => { try { await navigator.clipboard.writeText(regUrl(CODE)); e.target.textContent = 'نُسخ ✓'; } catch { e.target.textContent = 'انسخه من الإطار أعلاه'; } };
   bindAddKid(c);
   bindPage(c);
+  bindTeams(c);
   $('thr').oninput = e => { aThr = +e.target.value; renderAdmin(); $('thr').focus(); };
   $('a-reg').onclick = () => adminCall({ action: 'REG_OPEN', value: c.reg_open === 'Y' ? 'N' : 'Y' });
   $('a-csv').onclick = () => csv(rows);
@@ -803,6 +809,74 @@ function bindAddKid(c) {
     } catch (x) { aF.err = x.message; }
     renderAdmin();
     $('ak-name') && $('ak-name').focus();
+  };
+}
+
+/* ─────────── 👥 المجموعات: لكلٍّ مشرفها برابط تفقّدٍ خاصّ ─────────── */
+const TM = { sel: new Set(), from: '0', to: '', link: null, edit: null };
+const ckLink = key => regUrl(CODE) + '&check&tk=' + key;
+function teamsHtml(c) {
+  const T = A.teams || [], kids = A.kids.filter(k => k.active === 'Y');
+  const pool = kids.filter(k => TM.from === '' ? true : TM.from === '0' ? !k.team : String(k.team) === TM.from).sort((a, b) => a.n - b.n);
+  const tn = id => (T.find(t => t.id === id) || {}).name || '';
+  return `<div class="card"><h2>المجموعات</h2>
+    <p class="muted">قسّم المشاركين مجموعاتٍ (حلقة أو صفّ)، ولكل مجموعةٍ مشرفٌ يتفقّدها في المسجد من جواله برابطه الخاصّ — يعمل حتى بلا إنترنت.</p>
+    ${TM.link ? `<div class="ok"><b>رابط تفقّد «${esc(TM.link.name)}»</b> — يظهر الآن فقط، أرسله لمشرفها:
+      <div class="link">${esc(ckLink(TM.link.key))}</div>
+      <div class="tools"><button type="button" class="mini" id="tl-copy">نسخ</button>
+      <a class="mini y" href="https://wa.me/?text=${encodeURIComponent('السلام عليكم، هذا رابط تفقّد مجموعة «' + TM.link.name + '» في ' + c.title + ' — ' + (c.org || '') + '. افتحه في المسجد بعد الفجر، ويعمل حتى بلا إنترنت:\n' + ckLink(TM.link.key))}">أرسله بواتساب</a></div></div>` : ''}
+    ${T.length ? `<ul class="tlist">${T.map(t => `<li><div><b>${esc(t.name)}</b><small class="muted">${t.supervisor ? esc(t.supervisor) + ' · ' : ''}${ar(t.kids)} ${t.kids === 1 ? 'مشارك' : 'مشاركًا'}</small></div>
+      <span class="tools"><button type="button" class="mini y" data-tk="${t.id}">رابط التفقّد</button><button type="button" class="mini" data-te="${t.id}">تعديل</button><button type="button" class="mini r" data-td="${t.id}">حذف</button></span></li>`).join('')}</ul>` : '<p class="muted">لا مجموعات بعد.</p>'}
+    <form id="tm-add" class="tmform"><b>${TM.edit ? 'تعديل المجموعة' : 'مجموعة جديدة'}</b>
+      <input id="tm-name" placeholder="اسم المجموعة — مثل: حلقة الأشبال" value="${esc(TM.edit ? TM.edit.name : '')}" maxlength="100">
+      <input id="tm-sup" placeholder="اسم مشرفها (اختياريّ)" value="${esc(TM.edit ? TM.edit.supervisor || '' : '')}" maxlength="150">
+      <div class="tools"><button class="mini y">${TM.edit ? 'حفظ' : 'إضافة'}</button>${TM.edit ? '<button type="button" class="mini" id="tm-x">إلغاء</button>' : ''}</div></form></div>
+  ${T.length ? `<div class="card"><h2>توزيع المشاركين</h2>
+    <div class="tools"><select id="tm-from"><option value="0"${TM.from === '0' ? ' selected' : ''}>بلا مجموعة (${ar(kids.filter(k => !k.team).length)})</option><option value=""${TM.from === '' ? ' selected' : ''}>الجميع</option>${T.map(t => `<option value="${t.id}"${TM.from === String(t.id) ? ' selected' : ''}>${esc(t.name)}</option>`).join('')}</select>
+      <button type="button" class="mini" id="tm-all">${pool.length && pool.every(k => TM.sel.has(k.id)) ? 'إلغاء التحديد' : 'تحديد الكل (' + ar(pool.length) + ')'}</button></div>
+    <div class="tpick">${pool.map(k => `<label><input type="checkbox" data-tp="${k.id}"${TM.sel.has(k.id) ? ' checked' : ''}><span class="knum">${ar(k.n)}</span> ${esc(k.name)}${k.team && TM.from === '' ? ` <small class="muted">· ${esc(tn(k.team))}</small>` : ''}</label>`).join('') || '<p class="muted">لا أحد هنا</p>'}</div>
+    <div class="tools tmove"><select id="tm-to"><option value="">إلى…</option>${T.map(t => `<option value="${t.id}"${TM.to === String(t.id) ? ' selected' : ''}>${esc(t.name)}</option>`).join('')}<option value="none"${TM.to === 'none' ? ' selected' : ''}>بلا مجموعة</option></select>
+      <button type="button" class="mini y" id="tm-go"${TM.sel.size && TM.to ? '' : ' disabled'}>نقل (${ar(TM.sel.size)})</button></div>
+    <p class="muted">ما أكّده المشرف من حضورٍ يبقى للمشارك إن نُقل.</p></div>` : ''}`;
+}
+async function teamAct(body) {
+  const ok = await adminCall(body);
+  if (ok && A.team_key) { const t = (A.teams || []).find(x => x.id === A.team_id); TM.link = { key: A.team_key, name: t ? t.name : '' }; renderAdmin(); }
+  return ok;
+}
+function bindTeams(c) {
+  if (!$('tm-add')) return;
+  $('tm-add').onsubmit = async e => {
+    e.preventDefault();
+    const name = $('tm-name').value.trim(), sup = $('tm-sup').value.trim();
+    if (name.length < 2) { $('tm-name').focus(); return; }
+    if (TM.edit) { const id = TM.edit.id; TM.edit = null; await adminCall({ action: 'TEAM_EDIT', team_id: String(id), name, supervisor: sup }); }
+    else await teamAct({ action: 'TEAM_ADD', name, supervisor: sup });
+  };
+  if ($('tm-x')) $('tm-x').onclick = () => { TM.edit = null; renderAdmin(); };
+  if ($('tl-copy')) $('tl-copy').onclick = async e => { try { await navigator.clipboard.writeText(ckLink(TM.link.key)); e.target.textContent = 'نُسخ ✓'; } catch { e.target.textContent = 'انسخه من الإطار'; } };
+  app.querySelectorAll('[data-tk]').forEach(b => b.onclick = () => {
+    if (!confirm('يُصدر رابطًا جديدًا ويتوقّف الرابط القديم لهذه المجموعة. متابعة؟')) return;
+    teamAct({ action: 'TEAM_KEY', team_id: b.dataset.tk });
+  });
+  app.querySelectorAll('[data-te]').forEach(b => b.onclick = () => { TM.edit = (A.teams || []).find(t => String(t.id) === b.dataset.te); renderAdmin(); $('tm-name').focus(); });
+  app.querySelectorAll('[data-td]').forEach(b => b.onclick = () => {
+    if (!confirm('حذف المجموعة؟ يتوقّف رابط مشرفها، ويصير أطفالها «بلا مجموعة»، وما أكّده من حضورٍ يبقى.')) return;
+    TM.link = null; adminCall({ action: 'TEAM_DEL', team_id: b.dataset.td });
+  });
+  if (!$('tm-from')) return;
+  $('tm-from').onchange = e => { TM.from = e.target.value; TM.sel.clear(); renderAdmin(); };
+  $('tm-to').onchange = e => { TM.to = e.target.value; renderAdmin(); };
+  $('tm-all').onclick = () => {
+    const pool = A.kids.filter(k => k.active === 'Y' && (TM.from === '' ? true : TM.from === '0' ? !k.team : String(k.team) === TM.from));
+    const all = pool.length && pool.every(k => TM.sel.has(k.id));
+    pool.forEach(k => all ? TM.sel.delete(k.id) : TM.sel.add(k.id)); renderAdmin();
+  };
+  app.querySelectorAll('[data-tp]').forEach(i => i.onchange = () => { const id = +i.dataset.tp; i.checked ? TM.sel.add(id) : TM.sel.delete(id); renderAdmin(); });
+  $('tm-go').onclick = async () => {
+    const ids = [...TM.sel].map(String);
+    const ok = await adminCall({ action: 'KIDS_TEAM', ids, team_id: TM.to === 'none' ? '' : TM.to });
+    if (ok) { TM.sel.clear(); renderAdmin(); }
   };
 }
 
@@ -980,11 +1054,136 @@ async function groupPage(msg) {
   app.querySelectorAll('[data-cp]').forEach(b => b.onclick = async () => { try { await navigator.clipboard.writeText(b.dataset.cp); b.textContent = 'نُسخ ✓'; } catch { prompt('الرابط', b.dataset.cp); } });
 }
 
+/* ─────────── ✔ التفقّد في المسجد (?c=&check) — يعمل بلا اتصال ويُرسل حين يعود ─────────── */
+// رابط مشرف المجموعة يحمل مفتاحه (tk) ⇒ يُحفظ على جهازه ويُزال من الرابط
+const CK = { key: '', R: null, q: [], day: 0, team: '', find: '', msg: '', sending: false, last: null, undo: null };
+const ckStore = {
+  load() { CK.key = store.get('chk_key_' + CODE, '') || store.get('fajr_admin_' + CODE, ''); CK.R = store.get('chk_roster_' + CODE, null); CK.q = store.get('chk_q_' + CODE, []); },
+  saveQ() { store.set('chk_q_' + CODE, CK.q); },
+  saveR() { store.set('chk_roster_' + CODE, CK.R); }
+};
+// رقم اليوم بتوقيت الحملة من ساعة الجهاز (لا يحتاج الخادم)
+function dayNoNow(c) {
+  try {
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: c.tz || 'UTC', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    return Math.round((Date.parse(today + 'T00:00:00Z') - Date.parse(c.start + 'T00:00:00Z')) / 864e5) + 1;
+  } catch { return c.today; }
+}
+async function checkPage() {
+  document.querySelector('main').classList.add('wide');
+  const tk = (qs.get('tk') || '').trim().toLowerCase();
+  if (tk) { store.set('chk_key_' + CODE, tk); try { history.replaceState(null, '', BASE + '?c=' + CODE + '&check'); } catch {} }
+  ckStore.load();
+  if (!CK.key) return checkLogin();
+  if (CK.R) renderCheck();                 // من الجهاز فورًا، ثم من الخادم
+  await ckSync();
+  if (!window.__ckTimer) {
+    window.__ckTimer = setInterval(() => { if (CK.q.length) ckSync(); }, 30000);
+    addEventListener('online', () => ckSync());
+  }
+}
+function checkLogin(msg) {
+  app.innerHTML = `<form class="card" id="ckf"><h2>التفقّد في المسجد</h2><p class="muted">افتح الرابط الذي أرسله إليك مشرف الحملة، أو اكتب مفتاحك.</p>
+    <label for="ck-key">المفتاح</label><input id="ck-key" autocomplete="off" dir="ltr">
+    <button class="btn dark" style="margin-top:14px">دخول</button>${msg ? `<p class="err">${esc(msg)}</p>` : ''}</form>`;
+  $('ckf').onsubmit = e => { e.preventDefault(); CK.key = $('ck-key').value.trim().toLowerCase(); store.set('chk_key_' + CODE, CK.key); ckSync(); };
+}
+// يرسل ما في الصفّ (إن وُجد) ويجلب القائمة؛ الفشل لا يمسح شيئًا
+async function ckSync() {
+  if (CK.sending) return;
+  CK.sending = true;
+  const batch = CK.q.slice();
+  try {
+    const R = await api('check/' + CODE, { key: CK.key, marks: batch.map(x => ({ k: x.k, d: x.d, o: x.o })) });
+    CK.q = CK.q.slice(batch.length); ckStore.saveQ();
+    CK.R = R; ckStore.saveR(); CK.last = new Date(); CK.msg = '';
+  } catch (e) {
+    if (e.http === 403) { store.set('chk_key_' + CODE, ''); CK.key = ''; CK.sending = false; return checkLogin(e.message); }
+    if (!CK.R) { CK.sending = false; app.innerHTML = `<div class="card"><h2>تعذّر فتح التفقّد</h2><p>${esc(e.message)}</p><button class="btn dark" id="ck-retry">إعادة المحاولة</button></div>`; $('ck-retry').onclick = () => ckSync(); return; }
+    // بلا ردٍّ من الخادم (انقطاع) ⇒ طمأنة: محفوظ على الجهاز؛ وردٌّ بخطأ ⇒ رسالته
+    CK.msg = !e.http ? 'لا اتصال — التفقّد محفوظ على جوالك ويُرسل وحده حين يعود الاتصال' : e.message;
+  }
+  CK.sending = false;
+  renderCheck();
+}
+// حالة الطفل في اليوم: ما في الصفّ أوّلًا (آخر عملية)، ثم ما في الخادم
+function ckState(kid, d) {
+  for (let i = CK.q.length - 1; i >= 0; i--) if (CK.q[i].k === kid.id && CK.q[i].d === d) return { v: CK.q[i].o === 'V', pend: true };
+  const w = (kid.w || []).find(x => x.d === d);
+  return { v: !!(w && w.v === 'Y'), parent: w && w.v !== 'Y' ? w.s : null };
+}
+function ckPush(kidIds, o) {
+  const d = CK.day;
+  kidIds.forEach(id => CK.q.push({ k: id, d, o, t: Date.now() }));
+  ckStore.saveQ();
+  clearTimeout(CK.tm); CK.tm = setTimeout(ckSync, 1500);
+}
+function renderCheck() {
+  const R = CK.R, c = R.campaign, now = dayNoNow(c);
+  const maxD = Math.min(now, c.days), minD = Math.max(1, now - 3);
+  if (!CK.day || CK.day > maxD || CK.day < minD) CK.day = maxD;
+  const teamName = R.team ? (R.teams.find(t => t.id === R.team) || {}).name : '';
+  let kids = R.kids;
+  if (!R.team && CK.team) kids = kids.filter(k => CK.team === '0' ? !k.team : String(k.team) === CK.team);
+  const all = kids, here = all.filter(k => ckState(k, CK.day).v).length;
+  const q = CK.find.trim(), qd = q.replace(/[٠-٩]/g, x => '٠١٢٣٤٥٦٧٨٩'.indexOf(x));
+  const shown = !q ? all : /^\d+$/.test(qd) ? all.filter(k => String(k.n).startsWith(qd)) : all.filter(k => nameNorm(k.name).includes(nameNorm(q)));
+  const days = []; for (let d = maxD; d >= minD; d--) days.push(d);
+  const pend = CK.q.length;
+  const started = now >= 1, ended = now > c.days + 3;
+  app.innerHTML = `<div class="ckhead"><div><b>${esc(teamName || c.place || c.org)}</b><small>${esc(c.org)}${teamName ? ' · ' + esc(c.place || '') : ''}</small></div>
+      ${started && !ended ? `<select id="ck-day" aria-label="اليوم">${days.map(d => `<option value="${d}"${d === CK.day ? ' selected' : ''}>${d === now ? 'اليوم' : d === now - 1 ? 'أمس' : 'يوم'} ${ar(d)} من ${ar(c.days)}</option>`).join('')}</select>` : ''}</div>
+    ${!started ? `<div class="card"><h2>لم تبدأ الحملة بعد</h2><p>تبدأ فجر <bdi dir="ltr">${esc(c.start)}</bdi>. القائمة محفوظة على جهازك وجاهزة.</p></div>` : ''}
+    ${ended ? '<div class="card"><h2>انتهت الحملة</h2></div>' : ''}
+    <div class="cksync ${pend ? 'wait' : ''}">${pend ? `⏳ ${ar(pend)} لم تُرسل بعد — ${CK.msg ? esc(CK.msg) : 'جارٍ الإرسال…'}` : CK.msg ? esc(CK.msg) : `✓ كلّه محفوظ${CK.last ? ' · ' + CK.last.toLocaleTimeString('ar-u-nu-latn', { hour: 'numeric', minute: '2-digit' }) : ''}`}
+      <button type="button" class="mini" id="ck-sync">${CK.sending ? '…' : 'تحديث'}</button></div>
+    ${started && !ended ? `<div class="card ckcard">
+      ${!R.team && R.teams.length ? `<select id="ck-team"><option value="">كل المجموعات</option>${R.teams.map(t => `<option value="${t.id}"${CK.team === String(t.id) ? ' selected' : ''}>${esc(t.name)}</option>`).join('')}<option value="0"${CK.team === '0' ? ' selected' : ''}>بلا مجموعة</option></select>` : ''}
+      <div class="ckfind"><input id="ck-q" value="${esc(CK.find)}" placeholder="ابحث برقم الطفل أو اسمه" autocomplete="off" inputmode="search"></div>
+      <div class="ckbar"><span>حضر <b>${ar(here)}</b> من ${ar(all.length)}</span><i style="--p:${all.length ? Math.round(here / all.length * 100) : 0}%"></i>
+        <button type="button" class="linkbtn" id="ck-all">${q ? 'هؤلاء' : 'الكل'} حاضر</button></div>
+      <div class="cklist">${shown.map(k => { const s = ckState(k, CK.day);
+        return `<button type="button" class="ckrow${s.v ? ' on' : ''}" data-ck="${k.id}"><span class="n">${ar(k.n)}</span><span class="nm">${esc(k.name)}${!s.v && s.parent ? `<small>الوليّ: ${s.parent === 'P' ? 'صلّى' : s.parent === 'E' ? 'عذر' : 'فاتته'}</small>` : ''}</span><span class="dot">${s.v ? '✓' : ''}</span></button>`; }).join('') || '<p class="muted">لا أحد بهذا البحث</p>'}</div></div>` : ''}
+    ${CK.undo ? `<div class="cktoast"><span>${esc(CK.undo.txt)}</span><button type="button" id="ck-undo">تراجع</button></div>` : ''}`;
+  if ($('ck-day')) $('ck-day').onchange = e => { CK.day = +e.target.value; renderCheck(); };
+  if ($('ck-team')) $('ck-team').onchange = e => { CK.team = e.target.value; renderCheck(); };
+  $('ck-sync').onclick = () => ckSync();
+  const qi = $('ck-q');
+  if (qi) {
+    qi.oninput = () => { CK.find = qi.value; renderCheck(); const n = $('ck-q'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); };
+    // Enter برقمٍ مطابق تمامًا ⇒ حاضر، ويُفرَّغ البحث للرقم التالي
+    qi.onkeydown = e => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      const hit = /^\d+$/.test(qd) ? all.find(k => String(k.n) === qd) : shown.length === 1 ? shown[0] : null;
+      if (hit) { if (!ckState(hit, CK.day).v) toggleKid(hit, true); CK.find = ''; renderCheck(); $('ck-q').focus(); }
+    };
+  }
+  app.querySelectorAll('[data-ck]').forEach(b => b.onclick = () => { const k = R.kids.find(x => String(x.id) === b.dataset.ck); if (k) toggleKid(k); });
+  if ($('ck-all')) $('ck-all').onclick = () => {
+    const todo = shown.filter(k => !ckState(k, CK.day).v);
+    if (!todo.length) return;
+    if (!confirm(`تسجيل ${ar(todo.length)} حاضرًا؟`)) return;
+    ckPush(todo.map(k => k.id), 'V');
+    CK.undo = { txt: `حضر ${ar(todo.length)}`, ids: todo.map(k => k.id), o: 'U' }; ckUndoTimer(); renderCheck();
+  };
+  if ($('ck-undo')) $('ck-undo').onclick = () => { const u = CK.undo; CK.undo = null; ckPush(u.ids, u.o); renderCheck(); };
+}
+function toggleKid(k, quiet) {
+  const on = ckState(k, CK.day).v;
+  ckPush([k.id], on ? 'U' : 'V');
+  CK.undo = { txt: (on ? 'أُلغي حضور: ' : 'حضر: ') + shortName(k.name) + ' (' + ar(k.n) + ')', ids: [k.id], o: on ? 'V' : 'U' };
+  ckUndoTimer();
+  if (!quiet) renderCheck();
+}
+function ckUndoTimer() { clearTimeout(CK.ut); CK.ut = setTimeout(() => { CK.undo = null; if (CK.R) renderCheck(); }, 5000); }
+
 /* ───────────────────────── التوجيه ───────────────────────── */
 if (qs.get('k')) kidPage(qs.get('k').trim().toLowerCase());
 else if (qs.get('req')) requestStatus(qs.get('req').trim().toLowerCase());
 else if (qs.has('request')) requestPage();
 else if (GCODE) groupPage();
+else if (CODE && qs.has('check')) checkPage();
 else if (CODE && qs.has('admin')) adminPage();
 else if (CODE) regPage();
 else landing();

@@ -213,3 +213,33 @@ h3.sub{font-size:15px;margin:16px 0 6px}
 .mposter{width:100%;max-height:220px;object-fit:contain;border-radius:12px;background:#f1f8f7}
 .mnone{border:2px dashed var(--line);border-radius:12px;padding:22px 10px;text-align:center;color:var(--soft);font-size:14px}
 .mfile{cursor:pointer;display:inline-block}
+/* ✔ التفقّد في المسجد */
+.knum{display:inline-block;min-width:26px;padding:0 6px;border-radius:8px;background:#e3f2ef;color:#14454c;font:700 12px/22px "IBM Plex Sans Arabic",sans-serif;text-align:center}
+.ckhead{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:4px 0 10px}
+.ckhead b{display:block;font:700 20px "Reem Kufi",sans-serif}
+.ckhead small{color:#cfe5e1;font-size:13px}
+.ckhead select{width:auto;min-width:130px}
+.cksync{display:flex;justify-content:space-between;align-items:center;gap:8px;background:rgba(255,255,255,.1);border-radius:12px;padding:8px 12px;margin-bottom:10px;font-size:13.5px;color:#e4f3f0}
+.cksync.wait{background:rgba(245,192,74,.2);color:#ffe7ad}
+.ckcard{padding-top:12px}
+.ckfind input{font-size:18px;padding:12px 14px}
+.ckbar{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:10px;margin:12px 0 8px;font-size:15px}
+.ckbar i{height:8px;border-radius:9px;background:linear-gradient(90deg,#2a8c80 var(--p),#e6f1ef var(--p))}
+[dir=rtl] .ckbar i{background:linear-gradient(-90deg,#2a8c80 var(--p),#e6f1ef var(--p))}
+.cklist{display:flex;flex-direction:column;gap:6px}
+.ckrow{display:grid;grid-template-columns:42px minmax(0,1fr) 40px;align-items:center;gap:10px;width:100%;border:1px solid var(--line);background:#fff;border-radius:14px;padding:8px 10px;text-align:right;font:500 16px "IBM Plex Sans Arabic",sans-serif;color:var(--ink);cursor:pointer}
+.ckrow .n{background:#e3f2ef;color:#14454c;border-radius:10px;font-weight:700;text-align:center;line-height:32px}
+.ckrow .nm small{display:block;font-size:12px;color:var(--soft)}
+.ckrow .dot{width:34px;height:34px;border-radius:50%;border:2px solid #c3dcd8;display:flex;align-items:center;justify-content:center;font-size:18px;color:#fff;justify-self:end}
+.ckrow.on{background:#eaf6ee;border-color:#b8dcc4}
+.ckrow.on .dot{background:#2f7a4b;border-color:#2f7a4b}
+.cktoast{position:fixed;bottom:16px;left:12px;right:12px;max-width:520px;margin:auto;z-index:30;display:flex;justify-content:space-between;align-items:center;gap:10px;background:#14454c;color:#fff;border-radius:14px;padding:10px 14px;box-shadow:0 8px 24px rgba(2,14,18,.45);font-size:14.5px}
+.cktoast button{border:0;border-radius:999px;background:var(--gold);color:#2a1d00;font:700 14px "IBM Plex Sans Arabic",sans-serif;padding:7px 14px;cursor:pointer}
+.tlist{list-style:none;margin:10px 0;padding:0}
+.tlist li{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 0;border-bottom:1px solid #e6f1ef}
+.tlist small{display:block}
+.tmform{display:grid;gap:6px;margin-top:12px;border-top:1px solid #e6f1ef;padding-top:12px}
+.tpick{display:flex;flex-direction:column;max-height:360px;overflow:auto;border:1px solid var(--line);border-radius:12px;margin:10px 0;padding:4px 8px}
+.tpick label{display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid #f1f8f7;margin:0;font-size:15px}
+.tpick input{width:20px;height:20px;flex:none}
+.tmove{margin-top:6px}
