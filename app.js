@@ -1022,6 +1022,23 @@ const PS = {};
 // ما يُكتب في الحقول يُحفظ هنا، فلا يمحوه إعادة رسم اللوحة (رفع صورة مثلًا)
 const PF = { rules: null, support: null, honor: null, start: null, days: null };
 const fmtD = s => { try { return fmtG.format(dayDate(s, 1)); } catch { return s; } };
+// 📅 حقل تاريخٍ بأرقامٍ عربية (0-9): حقل المتصفّح يكتب الأرقام بلغة الجهاز (٠١٢…) ولا يُطاع lang،
+//    فنعرض التاريخ مكتوبًا بأيدينا، واللمسة تفتح تقويم الجهاز نفسه (showPicker)
+const fmtLong = new Intl.DateTimeFormat('ar-u-nu-latn', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+const longDate = s => { try { return s ? fmtLong.format(dayDate(s, 1)) : 'اختر التاريخ'; } catch { return s; } };
+const DATE_EX = ['المحافظة على صلاة الفجر جماعةً في المسجد', 'وليّ الأمر يعلّم كل يومٍ بصدق', 'من تعذّر حضوره لعذرٍ يكتبه في «لي عذر»'];
+function dateField(id, value, min, disabled) {
+  return `<div class="datef${disabled ? ' off' : ''}"><button type="button" class="datebtn" data-for="${id}"${disabled ? ' disabled' : ''}>
+      <span id="${id}-txt">${esc(longDate(value))}</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 2v2H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-2V2h-2v2H9V2zm-2 7h14v10H5z" fill="currentColor"/></svg></button>
+    <input id="${id}" type="date" class="datein" value="${esc(value || '')}"${min ? ` min="${min}"` : ''}${disabled ? ' disabled' : ''} tabindex="-1" aria-hidden="true"></div>`;
+}
+function bindDateFields(onchange) {
+  app.querySelectorAll('.datebtn').forEach(b => {
+    const inp = $(b.dataset.for);
+    b.onclick = () => { try { inp.showPicker(); } catch { inp.focus(); inp.click(); } };
+    inp.onchange = inp.oninput = () => { $(b.dataset.for + '-txt').textContent = longDate(inp.value); onchange && onchange(inp); };
+  });
+}
 const ICON_IMG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zm1 12h14l-4.5-6-3.5 4.5-2.5-3z" fill="currentColor" opacity=".55"/><circle cx="8.5" cy="9" r="1.6" fill="currentColor" opacity=".55"/></svg>';
 function tileHtml(c, kind, title, hint) {
   const u = mediaOf(c, kind), st = PS[kind] || {}, img = st.prev || u;
@@ -1034,13 +1051,20 @@ function tileHtml(c, kind, title, hint) {
     <div class="mcap"><b>${title}</b><small>${hint}</small></div>
     ${st.err ? `<p class="err">${esc(st.err)}</p>` : ''}</div>`;
 }
+// معاينة التعليمات: ما كتبه المشرف كما يراه الوليّ؛ وإن لم يكتب شيئًا فمثالٌ باهت وزرٌّ يضعه في الحقل
+function rulesPrev(lines) {
+  const li = a => `<ol>${a.map(l => `<li>${esc(l.replace(/^[-•*\d.)\s]+/, ''))}</li>`).join('')}</ol>`;
+  return lines.length ? `<b>معاينة — هكذا يراها الوليّ:</b>${li(lines)}`
+    : `<b>معاينة — هكذا يراها الوليّ:</b><div class="rex"><small>مثال (لم تكتب تعليماتٍ بعد):</small>${li(DATE_EX)}</div>
+       <button type="button" class="mini y" id="pg-ex">استعمل هذا المثال وعدّله</button>`;
+}
 function pageHtml(c) {
   const cf = cfgOf(c), gs = cf.genders, started = c.today >= 1, ended = c.today > c.days;
   const v = (k, d) => PF[k] !== null ? PF[k] : d;
   const start = v('start', c.start), days = v('days', String(c.days));
   const rules = v('rules', cf.rules || ''), lines = rules.split('\n').map(s => s.trim()).filter(Boolean);
   return `<div class="card"><h2>موعد الحملة</h2>
-    <div class="grid2"><div><label for="sc-start">أوّل فجر</label><input id="sc-start" type="date" lang="en" dir="ltr" value="${esc(start)}"${started ? ' disabled' : ''}></div>
+    <div class="grid2"><div><label>أوّل فجر</label>${dateField('sc-start', start, '', started)}</div>
       <div><label for="sc-days">عدد الأيام</label><input id="sc-days" inputmode="numeric" value="${esc(days)}" placeholder="من 7 إلى 90"${ended ? ' disabled' : ''}></div></div>
     <p class="schint" id="sc-hint"></p>
     <div class="tools"><button type="button" class="btn dark" id="sc-go" style="width:auto" disabled>حفظ الموعد</button></div></div>
@@ -1052,8 +1076,8 @@ function pageHtml(c) {
       ${gs.includes('F') ? tileHtml(c, 'poster_f', 'إعلان نساء الفجر', 'كما تنشرونه في واتساب') : ''}</div>
     <form id="pg" class="pgform">
       <label for="pg-rules">تعليمات الحملة <span class="muted">— كل تعليمةٍ في سطر</span></label>
-      <div class="rulesed"><textarea id="pg-rules" maxlength="3000" placeholder="المحافظة على صلاة الفجر جماعةً في المسجد&#10;وليّ الأمر يعلّم كل يومٍ بصدق&#10;من تعذّر حضوره لعذرٍ يكتبه في «لي عذر»">${esc(rules)}</textarea>
-        <div class="rprev" id="pg-prev">${lines.length ? `<b>هكذا تظهر:</b><ol>${lines.map(l => `<li>${esc(l.replace(/^[-•*\d.)\s]+/, ''))}</li>`).join('')}</ol>` : '<span class="muted">تظهر هنا كما يراها الأولياء</span>'}</div></div>
+      <div class="rulesed"><textarea id="pg-rules" maxlength="3000" placeholder="اكتب هنا تعليمات حملتكم، كل تعليمةٍ في سطر">${esc(rules)}</textarea>
+        <div class="rprev" id="pg-prev">${rulesPrev(lines)}</div></div>
       <div class="grid2"><div><label for="pg-support">للتواصل <span class="muted">(في دليل الاستخدام)</span></label>
         <input id="pg-support" maxlength="200" value="${esc(v('support', cf.support || ''))}" placeholder="مثل: إمام المسجد 0599…"></div>
         <div><label for="pg-honor">حدّ التكريم <span class="muted">(فارغ = كل الأيام)</span></label>
@@ -1106,7 +1130,7 @@ function bindPage(c) {
         + `من فجر <b>${esc(fmtD(s))}</b> إلى فجر <b>${esc(fmtG.format(dayDate(s, n)))}</b> — ${daysTxt(n)}`;
     $('sc-go').disabled = !ok || !changed;
   };
-  $('sc-start').oninput = hint; $('sc-days').oninput = hint; hint();
+  bindDateFields(hint); $('sc-days').oninput = hint; hint();
   $('sc-go').onclick = async () => {
     $('sc-go').disabled = true; $('sc-go').textContent = 'جارٍ الحفظ…';
     const ok = await adminCall({ action: 'SCHEDULE_SET', start: $('sc-start').value || c.start, days: digits($('sc-days').value) });
@@ -1127,12 +1151,13 @@ function bindPage(c) {
     t.ondrop = e => { e.preventDefault(); t.classList.remove('drag'); uploadMedia(t.dataset.drop, e.dataTransfer.files && e.dataTransfer.files[0]); };
   });
   // 📋 التعليمات: معاينةٌ حيّة، وما يُكتب محفوظٌ من إعادة الرسم
+  const bindEx = () => { if ($('pg-ex')) $('pg-ex').onclick = () => { const t = $('pg-rules'); t.value = DATE_EX.join('\n'); prev(); t.focus(); t.setSelectionRange(t.value.length, t.value.length); }; };
   const prev = () => {
     PF.rules = $('pg-rules').value;
-    const lines = PF.rules.split('\n').map(s => s.trim()).filter(Boolean);
-    $('pg-prev').innerHTML = lines.length ? `<b>هكذا تظهر:</b><ol>${lines.map(l => `<li>${esc(l.replace(/^[-•*\d.)\s]+/, ''))}</li>`).join('')}</ol>` : '<span class="muted">تظهر هنا كما يراها الأولياء</span>';
+    $('pg-prev').innerHTML = rulesPrev(PF.rules.split('\n').map(s => s.trim()).filter(Boolean));
+    bindEx();
   };
-  $('pg-rules').oninput = prev;
+  $('pg-rules').oninput = prev; bindEx();
   $('pg-support').oninput = e => { PF.support = e.target.value; };
   $('pg-honor').oninput = e => { PF.honor = e.target.value; };
   $('pg').onsubmit = e => {
@@ -1179,7 +1204,7 @@ function requestPage(msg) {
     <label for="q-mosque">اسم المسجد أو مكان الصلاة</label><input id="q-mosque" value="${esc(R.mosque)}" placeholder="مثل: مسجد الرحمة">
     <label for="q-country">الدولة</label><select id="q-country">${COUNTRIES.map(c => `<option value="${c[0]}"${c[0] === R.country ? ' selected' : ''}>${c[1]}</option>`).join('')}</select>
     <label for="q-city">المدينة أو الحيّ</label><input id="q-city" value="${esc(R.city)}">
-    <div class="grid2"><div><label for="q-start">تاريخ البداية (أوّل فجر)</label><input id="q-start" type="date" lang="en" dir="ltr" min="${isoToday(0)}" value="${esc(R.start)}"></div>
+    <div class="grid2"><div><label>تاريخ البداية (أوّل فجر)</label>${dateField('q-start', R.start, isoToday(0), false)}</div>
       <div><label for="q-days">عدد الأيام</label><input id="q-days" inputmode="numeric" value="${esc(R.days)}" placeholder="من 7 إلى 90"></div></div>
     <label>المبادرات</label><div class="tools">${[['MF', 'رجال الفجر ونساء الفجر'], ['M', 'رجال الفجر وحدها'], ['F', 'نساء الفجر وحدها']].map(([v, t]) => `<button type="button" class="mini ${R.genders === v ? 'y' : ''}" data-qg="${v}">${t}</button>`).join('')}</div>
     <label for="q-contact">اسم المسؤول عن الحملة</label><input id="q-contact" value="${esc(R.contact)}" autocomplete="name">
@@ -1190,6 +1215,7 @@ function requestPage(msg) {
     <button class="btn dark" id="q-go" style="margin-top:16px">أرسل الطلب</button>
     <p class="err" id="q-err" ${msg ? '' : 'hidden'}>${esc(msg || '')}</p></form>`;
   const keep = () => { ['mosque', 'city', 'start', 'days', 'contact', 'mobile', 'note'].forEach(k => R[k] = $('q-' + k).value.trim()); R.country = $('q-country').value; R.dial = $('q-dial').value; };
+  bindDateFields();
   $('q-country').onchange = () => { keep(); const c = COUNTRIES.find(x => x[0] === R.country); if (c) R.dial = c[2]; requestPage(); };
   app.querySelectorAll('[data-qg]').forEach(b => b.onclick = () => { keep(); R.genders = b.dataset.qg; requestPage(); });
   $('rq').onsubmit = async e => {

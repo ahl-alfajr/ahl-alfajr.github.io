@@ -214,6 +214,15 @@ h3.sub{font-size:15px;margin:16px 0 6px}
 .mnone{border:2px dashed var(--line);border-radius:12px;padding:22px 10px;text-align:center;color:var(--soft);font-size:14px}
 .mfile{cursor:pointer;display:inline-block}
 /* 🖼 صفحة الحملة (تصميمٌ ثانٍ): بطاقاتٌ تُلمس للاختيار، معاينةٌ فورية، وحالة الرفع فوق الصورة */
+/* 📅 حقل التاريخ بأرقامٍ عربية (0-9): زرٌّ مكتوب + حقل المتصفّح مخفيٌّ تحته يفتح التقويم */
+.datef{position:relative}
+.datebtn{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;border:1px solid var(--line);border-radius:14px;background:#fff;padding:12px 14px;font:500 16px "IBM Plex Sans Arabic",sans-serif;color:var(--ink);cursor:pointer;text-align:right}
+.datebtn svg{width:20px;height:20px;color:#2a8c80;flex:none}
+.datebtn:focus-visible{outline:2px solid #2a8c80;outline-offset:1px}
+.datef.off .datebtn{background:#f1f8f7;color:var(--soft);cursor:not-allowed}
+.datein{position:absolute;inset:auto 0 0 0;width:100%;height:1px;opacity:0;pointer-events:none;border:0;padding:0}
+.rex{opacity:.6;border:1px dashed #c3dcd8;border-radius:10px;padding:6px 10px;margin:6px 0 8px}
+.rex small{color:var(--soft)}
 .pghead{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
 .pghead h2{margin:0}
 .pghead .mini{text-decoration:none}
