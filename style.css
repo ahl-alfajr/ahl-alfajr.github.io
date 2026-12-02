@@ -213,6 +213,45 @@ h3.sub{font-size:15px;margin:16px 0 6px}
 .mposter{width:100%;max-height:220px;object-fit:contain;border-radius:12px;background:#f1f8f7}
 .mnone{border:2px dashed var(--line);border-radius:12px;padding:22px 10px;text-align:center;color:var(--soft);font-size:14px}
 .mfile{cursor:pointer;display:inline-block}
+/* 🖼 صفحة الحملة (تصميمٌ ثانٍ): بطاقاتٌ تُلمس للاختيار، معاينةٌ فورية، وحالة الرفع فوق الصورة */
+.pghead{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.pghead h2{margin:0}
+.pghead .mini{text-decoration:none}
+.schint{margin:10px 0;font-size:14px;line-height:1.8;color:var(--soft)}
+.schint b{color:var(--ink)}
+.mrow{display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:12px;margin:14px 0 4px;align-items:start}
+@media(min-width:700px){.mrow{grid-template-columns:repeat(auto-fill,minmax(170px,220px))}}
+.mtile{position:relative;display:flex;flex-direction:column;gap:8px}
+.mpick{position:relative;display:block;margin:0;border-radius:18px;overflow:hidden;cursor:pointer;background:#f1f8f7;border:2px dashed #c3dcd8;transition:border-color .15s,box-shadow .15s,transform .15s}
+.mtile.logo .mpick{aspect-ratio:1/1}
+.mtile.poster .mpick{aspect-ratio:4/5}
+.mpick:hover,.mtile.drag .mpick{border-color:#2a8c80;box-shadow:0 0 0 4px rgba(42,140,128,.15)}
+.mtile.drag .mpick{transform:scale(1.02)}
+.mpick:has(img){border-style:solid;border-color:#e6f1ef;background:#fff}
+.mpick img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.mtile.logo .mpick img{padding:10px}
+.mempty{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;color:#2a8c80;text-align:center;padding:10px}
+.mempty svg{width:42px;height:42px}
+.mempty b{font-size:15px}
+.mempty small{font-size:12px;color:var(--soft)}
+.mbusy{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:rgba(6,30,36,.62);color:#fff;font-size:13.5px;text-align:center;padding:8px}
+.spin{width:30px;height:30px;border-radius:50%;border:3px solid rgba(255,255,255,.3);border-top-color:#f5c04a;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.mdone{position:absolute;bottom:10px;left:50%;transform:translateX(-50%);background:#2f7a4b;color:#fff;border-radius:999px;padding:4px 12px;font-size:13px;font-weight:700;box-shadow:0 4px 12px rgba(0,0,0,.2);white-space:nowrap}
+.macts{position:absolute;top:8px;inset-inline-start:8px;display:flex;gap:6px;z-index:2}
+.macts button{border:0;border-radius:999px;padding:5px 11px;background:rgba(255,255,255,.94);color:#14454c;font:600 12.5px "IBM Plex Sans Arabic",sans-serif;cursor:pointer;box-shadow:0 2px 8px rgba(2,14,18,.18)}
+.macts button.del{color:#a3341f}
+.mcap b{display:block;font-size:15px}
+.mcap small{color:var(--soft);font-size:12.5px}
+.mtile .err{margin:0}
+.pgform{margin-top:16px;border-top:1px solid #e6f1ef;padding-top:14px}
+.rulesed{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.rulesed textarea{min-height:170px}
+.rprev{background:#f1f8f7;border-radius:12px;padding:10px 12px;font-size:14px;max-height:260px;overflow:auto}
+.rprev ol{margin:6px 0 0;padding-inline-start:20px}
+.rprev li{padding:3px 0}
+@media(max-width:620px){.rulesed{grid-template-columns:minmax(0,1fr)}}
+@media(prefers-reduced-motion:reduce){.spin{animation-duration:2s}.mpick{transition:none}}
 /* ✔ التفقّد في المسجد */
 .knum{display:inline-block;min-width:26px;padding:0 6px;border-radius:8px;background:#e3f2ef;color:#14454c;font:700 12px/22px "IBM Plex Sans Arabic",sans-serif;text-align:center}
 .ckhead{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:4px 0 10px}

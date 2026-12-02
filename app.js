@@ -1017,28 +1017,48 @@ function bindTeams(c) {
 }
 
 /* ─────────── صفحة الحملة: الشعار والإعلانان والتعليمات (يراها الأولياء) ─────────── */
-let pBusy = '';
+// حالة كل صورة أثناء الرفع: معاينةٌ محلّية فورًا + المرحلة، ثم «✓ رُفعت»، أو الخطأ في مكانها
+const PS = {};
+// ما يُكتب في الحقول يُحفظ هنا، فلا يمحوه إعادة رسم اللوحة (رفع صورة مثلًا)
+const PF = { rules: null, support: null, honor: null, start: null, days: null };
+const fmtD = s => { try { return fmtG.format(dayDate(s, 1)); } catch { return s; } };
+const ICON_IMG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zm1 12h14l-4.5-6-3.5 4.5-2.5-3z" fill="currentColor" opacity=".55"/><circle cx="8.5" cy="9" r="1.6" fill="currentColor" opacity=".55"/></svg>';
+function tileHtml(c, kind, title, hint) {
+  const u = mediaOf(c, kind), st = PS[kind] || {}, img = st.prev || u;
+  return `<div class="mtile ${kind === 'logo' ? 'logo' : 'poster'}${st.stage ? ' busy' : ''}" data-drop="${kind}">
+    <label class="mpick" aria-label="${title}"><input type="file" accept="image/*" data-up="${kind}" hidden${st.stage ? ' disabled' : ''}>
+      ${img ? `<img src="${esc(img)}" alt="">` : `<span class="mempty">${ICON_IMG}<b>اختر صورة</b><small>أو اسحبها هنا</small></span>`}
+      ${st.stage ? `<span class="mbusy"><i class="spin"></i><b>${esc(st.stage)}</b></span>` : ''}
+      ${st.done ? '<span class="mdone">✓ رُفعت</span>' : ''}</label>
+    ${u && !st.stage ? `<div class="macts"><button type="button" data-chg="${kind}">تغيير</button><button type="button" class="del" data-del="${kind}" aria-label="حذف">حذف</button></div>` : ''}
+    <div class="mcap"><b>${title}</b><small>${hint}</small></div>
+    ${st.err ? `<p class="err">${esc(st.err)}</p>` : ''}</div>`;
+}
 function pageHtml(c) {
-  const cf = cfgOf(c), gs = cf.genders;
-  const slot = (kind, title, hint) => {
-    const u = mediaOf(c, kind);
-    return `<div class="mslot"><b>${title}</b><span class="muted">${hint}</span>
-      ${u ? `<img src="${esc(u)}" alt="" class="${kind === 'logo' ? 'mlogo' : 'mposter'}">` : '<div class="mnone">لا صورة بعد</div>'}
-      <div class="tools"><label class="mini y mfile">${pBusy === kind ? 'جارٍ الرفع…' : u ? 'تغيير الصورة' : 'اختر صورة'}<input type="file" accept="image/*" data-up="${kind}" hidden${pBusy ? ' disabled' : ''}></label>
-      ${u ? `<button type="button" class="mini r" data-del="${kind}">حذف</button>` : ''}</div></div>`;
-  };
-  return `<div class="card"><h2>صفحة الحملة</h2><p class="muted">ما تضعه هنا يظهر للأولياء في صفحة التسجيل وصفحة كل طفل.</p>
-    <div class="mgrid">${slot('logo', 'شعار المسجد أو الحملة', 'يظهر أعلى الصفحات')}
-    ${gs.includes('M') ? slot('poster_m', 'إعلان رجال الفجر', 'صورة الإعلان كما تنشرونه') : ''}
-    ${gs.includes('F') ? slot('poster_f', 'إعلان نساء الفجر', 'صورة الإعلان كما تنشرونه') : ''}</div>
-    <form id="pg" style="margin-top:14px">
+  const cf = cfgOf(c), gs = cf.genders, started = c.today >= 1, ended = c.today > c.days;
+  const v = (k, d) => PF[k] !== null ? PF[k] : d;
+  const start = v('start', c.start), days = v('days', String(c.days));
+  const rules = v('rules', cf.rules || ''), lines = rules.split('\n').map(s => s.trim()).filter(Boolean);
+  return `<div class="card"><h2>موعد الحملة</h2>
+    <div class="grid2"><div><label for="sc-start">أوّل فجر</label><input id="sc-start" type="date" lang="en" dir="ltr" value="${esc(start)}"${started ? ' disabled' : ''}></div>
+      <div><label for="sc-days">عدد الأيام</label><input id="sc-days" inputmode="numeric" value="${esc(days)}" placeholder="من 7 إلى 90"${ended ? ' disabled' : ''}></div></div>
+    <p class="schint" id="sc-hint"></p>
+    <div class="tools"><button type="button" class="btn dark" id="sc-go" style="width:auto" disabled>حفظ الموعد</button></div></div>
+
+  <div class="card"><div class="pghead"><h2>صفحة الحملة</h2><a class="mini" href="${esc(regUrl(CODE))}" target="_blank" rel="noopener">👁 معاينة كما يراها الأولياء</a></div>
+    <p class="muted">الشعار والإعلان والتعليمات تظهر للأولياء في صفحة التسجيل وصفحة كل طفل.</p>
+    <div class="mrow">${tileHtml(c, 'logo', 'الشعار', 'مربّعٌ يظهر أعلى الصفحات')}
+      ${gs.includes('M') ? tileHtml(c, 'poster_m', 'إعلان رجال الفجر', 'كما تنشرونه في واتساب') : ''}
+      ${gs.includes('F') ? tileHtml(c, 'poster_f', 'إعلان نساء الفجر', 'كما تنشرونه في واتساب') : ''}</div>
+    <form id="pg" class="pgform">
       <label for="pg-rules">تعليمات الحملة <span class="muted">— كل تعليمةٍ في سطر</span></label>
-      <textarea id="pg-rules" maxlength="3000" style="min-height:150px" placeholder="المحافظة على صلاة الفجر جماعةً في المسجد&#10;وليّ الأمر يعلّم كل يومٍ بصدق&#10;من تعذّر حضوره لعذرٍ يكتبه في «لي عذر»">${esc(cf.rules || '')}</textarea>
-      <label for="pg-support">للتواصل <span class="muted">— يظهر في دليل الاستخدام</span></label>
-      <input id="pg-support" maxlength="200" value="${esc(cf.support || '')}" placeholder="مثل: راسل إمام المسجد على 0599…">
-      <label for="pg-honor">حدّ التكريم <span class="muted">— من صلّى هذا العدد فأكثر (فارغ = كل الأيام)</span></label>
-      <input id="pg-honor" inputmode="numeric" value="${esc(cf.honor || '')}" style="max-width:140px" placeholder="${ar(c.days)}">
-      <button class="btn dark" id="pg-go" style="margin-top:14px">حفظ</button></form></div>`;
+      <div class="rulesed"><textarea id="pg-rules" maxlength="3000" placeholder="المحافظة على صلاة الفجر جماعةً في المسجد&#10;وليّ الأمر يعلّم كل يومٍ بصدق&#10;من تعذّر حضوره لعذرٍ يكتبه في «لي عذر»">${esc(rules)}</textarea>
+        <div class="rprev" id="pg-prev">${lines.length ? `<b>هكذا تظهر:</b><ol>${lines.map(l => `<li>${esc(l.replace(/^[-•*\d.)\s]+/, ''))}</li>`).join('')}</ol>` : '<span class="muted">تظهر هنا كما يراها الأولياء</span>'}</div></div>
+      <div class="grid2"><div><label for="pg-support">للتواصل <span class="muted">(في دليل الاستخدام)</span></label>
+        <input id="pg-support" maxlength="200" value="${esc(v('support', cf.support || ''))}" placeholder="مثل: إمام المسجد 0599…"></div>
+        <div><label for="pg-honor">حدّ التكريم <span class="muted">(فارغ = كل الأيام)</span></label>
+        <input id="pg-honor" inputmode="numeric" value="${esc(v('honor', cf.honor ? String(cf.honor) : ''))}" placeholder="${ar(c.days)}"></div></div>
+      <button class="btn dark" id="pg-go" style="margin-top:14px">حفظ التعليمات</button></form></div>`;
 }
 // تصغير الصورة في المتصفّح قبل الرفع: الإعلان حتى 1600 بكسل JPEG، والشعار 384 PNG (يحفظ الشفافية)
 function shrink(file, kind) {
@@ -1058,22 +1078,68 @@ function shrink(file, kind) {
     img.src = url;
   });
 }
+async function uploadMedia(kind, file) {
+  if (!file) return;
+  if (!/^image\//.test(file.type)) { PS[kind] = { err: 'هذا الملفّ ليس صورة — اختر صورة JPG أو PNG' }; return renderAdmin(); }
+  const prev = URL.createObjectURL(file);
+  PS[kind] = { prev, stage: 'جارٍ تجهيز الصورة…' }; renderAdmin();
+  try {
+    const data = await shrink(file, kind);
+    PS[kind] = { prev, stage: 'جارٍ الرفع…' }; renderAdmin();
+    A = await api('admin/' + CODE, { key: aKey, action: 'MEDIA_SET', kind, data });
+    PS[kind] = { done: true }; aAt = new Date();
+    setTimeout(() => { if (PS[kind] && PS[kind].done) { delete PS[kind]; if (aTab === 'page') renderAdmin(); } }, 2500);
+  } catch (e) { PS[kind] = { err: e.message || 'تعذّر الرفع — حاول ثانية' }; }
+  URL.revokeObjectURL(prev);
+  renderAdmin();
+}
 function bindPage(c) {
   if (!$('pg')) return;
-  app.querySelectorAll('[data-up]').forEach(inp => inp.onchange = async () => {
-    const f = inp.files && inp.files[0], kind = inp.dataset.up;
-    if (!f) return;
-    pBusy = kind; renderAdmin();
-    try { const data = await shrink(f, kind); await adminCall({ action: 'MEDIA_SET', kind, data }); }
-    catch (e) { aMsg = e.message; }
-    pBusy = ''; renderAdmin();
+  // 📅 الموعد: تلميحٌ حيّ بتاريخ النهاية وما يجوز تغييره
+  const started = c.today >= 1;
+  const hint = () => {
+    const s = $('sc-start').value || c.start, n = parseInt(digits($('sc-days').value), 10);
+    const ok = n >= 7 && n <= 90, changed = s !== c.start || n !== c.days;
+    PF.start = s; PF.days = $('sc-days').value;
+    $('sc-hint').innerHTML = !ok ? '<span class="warn">عدد الأيام من 7 إلى 90</span>'
+      : `${started ? `بدأت الحملة — اليوم ${ar(c.today)} من ${ar(c.days)}. يتغيّر عدد الأيام وحده، ولا يقلّ عن ${ar(Math.min(c.today, c.days))}.<br>` : 'يمكن تغيير التاريخ والمدّة حتى تبدأ الحملة.<br>'}`
+        + `من فجر <b>${esc(fmtD(s))}</b> إلى فجر <b>${esc(fmtG.format(dayDate(s, n)))}</b> — ${daysTxt(n)}`;
+    $('sc-go').disabled = !ok || !changed;
+  };
+  $('sc-start').oninput = hint; $('sc-days').oninput = hint; hint();
+  $('sc-go').onclick = async () => {
+    $('sc-go').disabled = true; $('sc-go').textContent = 'جارٍ الحفظ…';
+    const ok = await adminCall({ action: 'SCHEDULE_SET', start: $('sc-start').value || c.start, days: digits($('sc-days').value) });
+    if (ok) { PF.start = PF.days = null; aMsg = 'حُفظ موعد الحملة ✓'; renderAdmin(); }
+  };
+  // 🖼 الصور: لمسة على البطاقة تفتح الاختيار، أو سحبٌ وإفلات على الحاسوب
+  app.querySelectorAll('[data-up]').forEach(inp => inp.onchange = () => uploadMedia(inp.dataset.up, inp.files && inp.files[0]));
+  app.querySelectorAll('[data-chg]').forEach(b => b.onclick = () => app.querySelector(`[data-up="${b.dataset.chg}"]`).click());
+  app.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
+    if (!confirm('حذف هذه الصورة؟ لن تظهر للأولياء بعدها.')) return;
+    const k = b.dataset.del; PS[k] = { stage: 'جارٍ الحذف…' }; renderAdmin();
+    try { A = await api('admin/' + CODE, { key: aKey, action: 'MEDIA_DEL', kind: k }); delete PS[k]; } catch (e) { PS[k] = { err: e.message }; }
+    renderAdmin();
   });
-  app.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { if (confirm('حذف هذه الصورة؟')) adminCall({ action: 'MEDIA_DEL', kind: b.dataset.del }); });
+  app.querySelectorAll('[data-drop]').forEach(t => {
+    t.ondragover = e => { e.preventDefault(); t.classList.add('drag'); };
+    t.ondragleave = () => t.classList.remove('drag');
+    t.ondrop = e => { e.preventDefault(); t.classList.remove('drag'); uploadMedia(t.dataset.drop, e.dataTransfer.files && e.dataTransfer.files[0]); };
+  });
+  // 📋 التعليمات: معاينةٌ حيّة، وما يُكتب محفوظٌ من إعادة الرسم
+  const prev = () => {
+    PF.rules = $('pg-rules').value;
+    const lines = PF.rules.split('\n').map(s => s.trim()).filter(Boolean);
+    $('pg-prev').innerHTML = lines.length ? `<b>هكذا تظهر:</b><ol>${lines.map(l => `<li>${esc(l.replace(/^[-•*\d.)\s]+/, ''))}</li>`).join('')}</ol>` : '<span class="muted">تظهر هنا كما يراها الأولياء</span>';
+  };
+  $('pg-rules').oninput = prev;
+  $('pg-support').oninput = e => { PF.support = e.target.value; };
+  $('pg-honor').oninput = e => { PF.honor = e.target.value; };
   $('pg').onsubmit = e => {
     e.preventDefault();
     $('pg-go').disabled = true; $('pg-go').textContent = 'جارٍ الحفظ…';
-    adminCall({ action: 'CONFIG_SET', rules: $('pg-rules').value, support: $('pg-support').value, honor: $('pg-honor').value.trim() })
-      .then(ok => { if (ok) { aMsg = 'حُفظت صفحة الحملة ✓'; renderAdmin(); } });
+    adminCall({ action: 'CONFIG_SET', rules: $('pg-rules').value, support: $('pg-support').value, honor: digits($('pg-honor').value) })
+      .then(ok => { if (ok) { PF.rules = PF.support = PF.honor = null; aMsg = 'حُفظت التعليمات ✓'; renderAdmin(); } });
   };
 }
 
