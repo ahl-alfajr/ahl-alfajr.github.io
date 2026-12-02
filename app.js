@@ -661,7 +661,7 @@ function renderAdmin() {
     <button type="button" role="tab" data-tab="add" aria-selected="${aTab === 'add'}">سجّل مشاركًا</button>
     <button type="button" role="tab" data-tab="page" aria-selected="${aTab === 'page'}">صفحة الحملة</button></div>
   ${aTab === 'teams' ? teamsHtml(c) : ''}
-  ${aTab === 'add' ? addKidHtml(c) : ''}
+  ${aTab === 'add' ? importHtml(c) + addKidHtml(c) : ''}
   ${aTab === 'page' ? pageHtml(c) : ''}
   ${aTab === 'places' ? `<div class="card"><h2>المساجد</h2>
     ${pending.length ? `<p class="muted">أضافها الأولياء وتنتظر الاعتماد (${ar(pending.length)}):</p>` + pending.map(p => `<div class="pend"><span>${esc(p.name)} <small class="muted">· ${esc(p.city)} · ${ar(p.kids)}</small></span>
@@ -694,6 +694,7 @@ function renderAdmin() {
   $('guide').ontoggle = e => { aGuide = e.target.open; };
   $('g-copy').onclick = async e => { try { await navigator.clipboard.writeText(regUrl(CODE)); e.target.textContent = 'نُسخ ✓'; } catch { e.target.textContent = 'انسخه من الإطار أعلاه'; } };
   bindAddKid(c);
+  bindImport(c);
   bindPage(c);
   bindTeams(c);
   $('thr').oninput = e => { aThr = +e.target.value; renderAdmin(); $('thr').focus(); };
@@ -778,7 +779,7 @@ function addKidHtml(c) {
     <form id="ak" novalidate>
       ${gs === 'MF' ? `<div class="tools" style="margin-top:8px"><button type="button" class="mini ${aF.g === 'M' ? 'y' : ''}" data-ag="M">رجال الفجر</button><button type="button" class="mini ${aF.g === 'F' ? 'y' : ''}" data-ag="F">نساء الفجر</button></div>` : ''}
       <label for="ak-name">الاسم كاملًا</label><input id="ak-name" value="${esc(aF.name)}" autocomplete="off" placeholder="ثلاثة أسماءٍ فأكثر">
-      <label for="ak-age">العمر</label><input id="ak-age" inputmode="numeric" value="${esc(aF.age)}" style="max-width:140px">
+      <label for="ak-age">العمر <span class="muted">(اختياريّ)</span></label><input id="ak-age" inputmode="numeric" value="${esc(aF.age)}" style="max-width:140px">
       <label for="ak-mobile">جوال الوليّ</label>
       <div class="phone"><input id="ak-dial" inputmode="numeric" value="${esc(aF.dial)}" placeholder="مفتاح الدولة" style="max-width:120px" dir="ltr">
       <input id="ak-mobile" inputmode="tel" value="${esc(aF.mobile)}" placeholder="رقم الجوال" dir="ltr"></div>
@@ -793,10 +794,11 @@ function bindAddKid(c) {
   fm.querySelectorAll('[data-ag]').forEach(b => b.onclick = () => { keep(); aF.g = b.dataset.ag; renderAdmin(); });
   fm.onsubmit = async e => {
     e.preventDefault(); keep();
-    const bad = nameErr(aF.name.trim().replace(/\s+/g, ' '));
+    // المشرف: اسمان فأكثر يكفيان، والعمر اختياريّ (كالخادم)
+    const nm = aF.name.trim().replace(/\s+/g, ' '), parts = nm.split(' ');
+    const bad = parts.length < 2 || parts.some(w => w.length < 2) || /[0-9٠-٩۰-۹@#$%^&*()_+=<>?/|{}~":;!]/.test(nm) ? 'اكتب الاسم (اسمان فأكثر)، بالحروف وحدها' : '';
     if (!aF.g) aF.err = 'اختر المبادرة';
     else if (bad) aF.err = bad;
-    else if (!aF.age) aF.err = 'اكتب العمر بالسنوات';
     else if (!aF.dial || aF.mobile.replace(/\D/g, '').length < 6) aF.err = 'اكتب مفتاح الدولة وجوال الوليّ';
     else aF.err = '';
     if (aF.err) return renderAdmin();
@@ -809,6 +811,140 @@ function bindAddKid(c) {
     } catch (x) { aF.err = x.message; }
     renderAdmin();
     $('ak-name') && $('ak-name').focus();
+  };
+}
+
+/* ─────────── 📥 الاستيراد من Excel: أيّ ترتيبٍ للأعمدة، والمشرف يختار عمود الاسم والجوال ─────────── */
+const IM = { file: '', rows: null, head: true, col: {}, dial: '', defMobile: '', defG: '', team: '', busy: '', res: null, err: '' };
+const COLS = [['name', 'الاسم'], ['name2', 'يُلحق بالاسم (العائلة)'], ['mobile', 'جوال الوليّ'], ['age', 'العمر'], ['gender', 'الجنس']];
+let xlsxP = null;
+function loadXlsx() {
+  if (window.XLSX) return Promise.resolve();
+  return xlsxP || (xlsxP = new Promise((ok, no) => {
+    const s = document.createElement('script'); s.src = 'vendor/xlsx.full.min.js?v=0203';
+    s.onload = ok; s.onerror = () => { xlsxP = null; no(new Error('تعذّر تحميل قارئ Excel — تأكّد من الإنترنت')); };
+    document.head.appendChild(s);
+  }));
+}
+const digits = s => String(s ?? '').replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/\D/g, '');
+// تخمين الأعمدة من عناوينها، وإلا من محتواها (الأرقام الطويلة جوال، والأكثر حروفًا عربية اسم)
+function guessCols() {
+  const R = IM.rows, w = Math.max(...R.slice(0, 30).map(r => r.length)), h = IM.head ? R[0].map(x => String(x)) : [];
+  const g = {}, by = re => h.findIndex(x => re.test(x));
+  if (IM.head) {
+    g.name = by(/اسم|الاسم|name/i); g.name2 = by(/عائلة|العائلة|اللقب|family|surname/i);
+    if (g.name2 === g.name) g.name2 = -1;
+    g.mobile = by(/جوال|هاتف|موبايل|تلفون|تليفون|واتس|phone|mobile|tel/i); g.age = by(/عمر|العمر|age/i); g.gender = by(/جنس|الجنس|gender|sex/i);
+  }
+  const body = R.slice(IM.head ? 1 : 0, 40), score = (i, f) => body.filter(r => f(String(r[i] ?? ''))).length;
+  if (!(g.mobile >= 0)) { let best = -1, bs = 0; for (let i = 0; i < w; i++) { const s = score(i, v => digits(v).length >= 7); if (s > bs) { bs = s; best = i; } } g.mobile = bs ? best : -1; }
+  if (!(g.name >= 0)) { let best = -1, bs = 0; for (let i = 0; i < w; i++) { if (i === g.mobile) continue; const s = score(i, v => /[؀-ۿ]{2,}\s+[؀-ۿ]{2,}/.test(v)); if (s > bs) { bs = s; best = i; } } g.name = best; }
+  COLS.forEach(([k]) => { if (!(g[k] >= 0)) g[k] = -1; });
+  IM.col = g;
+}
+function genderOf(v) {
+  const s = String(v ?? '').trim().toLowerCase();
+  if (/^(ذ|ذكر|ولد|طالب|m|male|boy)$/.test(s)) return 'M';
+  if (/^(أ|ا|أنثى|انثى|بنت|طالبة|f|female|girl)$/.test(s)) return 'F';
+  return '';
+}
+function importRows(c) {
+  const gs = cfgOf(c).genders, R = IM.rows || [], C = IM.col, out = [];
+  R.slice(IM.head ? 1 : 0).forEach((r, i) => {
+    const name = [r[C.name], C.name2 >= 0 ? r[C.name2] : ''].map(x => String(x ?? '').trim()).filter(Boolean).join(' ').replace(/\s+/g, ' ');
+    if (!name) return;
+    const mob = C.mobile >= 0 ? digits(r[C.mobile]) : '';
+    out.push({ line: i + (IM.head ? 2 : 1), name, mobile: mob || digits(IM.defMobile),
+               age: C.age >= 0 ? digits(r[C.age]).slice(0, 2) : '',
+               gender: gs !== 'MF' ? gs : (C.gender >= 0 && genderOf(r[C.gender])) || IM.defG });
+  });
+  return out;
+}
+function importHtml(c) {
+  const gs = cfgOf(c).genders, T = A.teams || [];
+  if (!IM.dial) IM.dial = { OM: '968', PS: '970', SA: '966', AE: '971', KW: '965', QA: '974', BH: '973', JO: '962', EG: '20' }[c.country] || '';
+  let body = '';
+  if (IM.rows) {
+    const R = IM.rows, w = Math.max(...R.slice(0, 30).map(r => r.length)), h = IM.head ? R[0] : null, sample = R[IM.head ? 1 : 0] || [];
+    const rows = importRows(c), noMob = rows.filter(r => !r.mobile).length, noG = gs === 'MF' ? rows.filter(r => !r.gender).length : 0;
+    const opt = (k) => `<select data-col="${k}"><option value="-1">${k === 'name' ? 'اختر…' : '— لا يوجد —'}</option>${Array.from({ length: w }, (_, i) =>
+      `<option value="${i}"${IM.col[k] === i ? ' selected' : ''}>${esc(h ? String(h[i] ?? '').slice(0, 30) || 'عمود ' + ar(i + 1) : 'عمود ' + ar(i + 1))} — ${esc(String(sample[i] ?? '').slice(0, 24))}</option>`).join('')}</select>`;
+    body = `<p class="muted">${esc(IM.file)} · ${ar(R.length - (IM.head ? 1 : 0))} صفًّا</p>
+      <label class="chk"><input type="checkbox" id="im-head"${IM.head ? ' checked' : ''}> الصفّ الأوّل عناوين</label>
+      <div class="imcols">${COLS.filter(([k]) => k !== 'gender' || gs === 'MF').map(([k, t]) => `<label>${t}${opt(k)}</label>`).join('')}</div>
+      <div class="imdef"><label>مفتاح الدولة<input id="im-dial" inputmode="numeric" dir="ltr" value="${esc(IM.dial)}"></label>
+        <label>جوالٌ لمن لا جوال له في الكشف <span class="muted">(جوالك مثلًا)</span><input id="im-defm" inputmode="tel" dir="ltr" value="${esc(IM.defMobile)}"></label>
+        ${gs === 'MF' ? `<label>المبادرة لمن لا جنس له<select id="im-defg"><option value="">—</option><option value="M"${IM.defG === 'M' ? ' selected' : ''}>رجال الفجر</option><option value="F"${IM.defG === 'F' ? ' selected' : ''}>نساء الفجر</option></select></label>` : ''}
+        ${T.length ? `<label>إلى مجموعة<select id="im-team"><option value="">— بلا مجموعة —</option>${T.map(t => `<option value="${t.id}"${IM.team === String(t.id) ? ' selected' : ''}>${esc(t.name)}</option>`).join('')}</select></label>` : ''}</div>
+      ${IM.col.name >= 0 ? `<div class="impre"><b>هكذا ستُحفظ:</b><ol>${rows.slice(0, 3).map(r => `<li>${esc(r.name)}${r.mobile ? ' · <bdi dir="ltr">' + esc(r.mobile) + '</bdi>' : ''}</li>`).join('')}</ol>
+        <span>الأسماء: <b>${ar(rows.length)}</b>${noMob ? ` · <b class="warn">${ar(noMob)} بلا جوال</b>` : ''}${noG ? ` · <b class="warn">${ar(noG)} بلا مبادرة</b>` : ''}</span></div>` : '<p class="err">اختر عمود الاسم</p>'}
+      <div class="tools"><button type="button" class="btn dark" id="im-go"${IM.col.name >= 0 && rows.length && !IM.busy ? '' : ' disabled'}>${IM.busy ? esc(IM.busy) : 'أضف الأسماء (' + ar(rows.length) + ')'}</button>
+        <button type="button" class="mini" id="im-x">اختر ملفًّا آخر</button></div>`;
+  }
+  const res = IM.res;
+  return `<div class="card"><h2>استيراد من Excel</h2>
+    <p class="muted">ارفع كشف الطلاب كما هو بأيّ ترتيب، ثم اختر عمود الاسم وعمود الجوال. المسجّل من قبل لا يتكرّر.</p>
+    ${res ? `<div class="ok">أُضيف <b>${ar(res.added)}</b>${res.again ? ` · مسجّلٌ من قبل ${ar(res.again)}` : ''}${res.failed ? ` · <b class="warn">لم يُضف ${ar(res.failed)}</b>` : ''}
+      ${res.errors.length ? `<ul class="imerr">${res.errors.slice(0, 50).map(e => `<li>الصفّ ${ar(e.line)}: ${esc(e.name)} — ${esc(e.m)}</li>`).join('')}</ul>` : ''}</div>` : ''}
+    ${IM.err ? `<p class="err">${esc(IM.err)}</p>` : ''}
+    ${IM.rows ? body : `<div class="tools"><label class="btn dark mfile" style="display:inline-block;width:auto">اختر ملفّ Excel أو CSV<input type="file" id="im-file" accept=".xlsx,.xls,.csv,.ods" hidden></label>
+      <button type="button" class="mini" id="im-tpl">نزّل ملفًّا فارغًا جاهزًا</button></div>`}</div>`;
+}
+function bindImport(c) {
+  if ($('im-file')) $('im-file').onchange = async e => {
+    const f = e.target.files && e.target.files[0];
+    if (!f) return;
+    IM.err = ''; IM.res = null;
+    try {
+      await loadXlsx();
+      const wb = XLSX.read(await f.arrayBuffer(), { type: 'array' });
+      const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: false, defval: '' })
+        .filter(r => r.some(x => String(x).trim()));
+      if (!rows.length) throw new Error('الملفّ فارغ');
+      IM.rows = rows; IM.file = f.name;
+      IM.head = !rows[0].some(x => digits(x).length >= 7);   // صفٌّ أوّل بلا أرقام جوال ⇒ عناوين غالبًا
+      guessCols();
+    } catch (x) { IM.err = x.message || 'تعذّرت قراءة الملفّ'; }
+    renderAdmin();
+  };
+  if ($('im-tpl')) $('im-tpl').onclick = () => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(['﻿' + 'الاسم,جوال الوليّ,العمر' + (cfgOf(c).genders === 'MF' ? ',الجنس' : '') + '\n'], { type: 'text/csv;charset=utf-8' }));
+    a.download = 'kashf-' + CODE + '.csv'; a.click();
+  };
+  if (!IM.rows) return;
+  $('im-head').onchange = e => { IM.head = e.target.checked; guessCols(); renderAdmin(); };
+  app.querySelectorAll('[data-col]').forEach(s => s.onchange = () => { IM.col[s.dataset.col] = +s.value; renderAdmin(); });
+  const keep = () => { IM.dial = digits($('im-dial').value); IM.defMobile = $('im-defm').value; if ($('im-defg')) IM.defG = $('im-defg').value; if ($('im-team')) IM.team = $('im-team').value; };
+  ['im-dial', 'im-defm'].forEach(id => $(id).onchange = () => { keep(); renderAdmin(); });
+  ['im-defg', 'im-team'].forEach(id => { if ($(id)) $(id).onchange = () => { keep(); renderAdmin(); }; });
+  $('im-x').onclick = () => { Object.assign(IM, { rows: null, file: '', res: null, err: '' }); renderAdmin(); };
+  $('im-go').onclick = async () => {
+    keep();
+    const rows = importRows(c);
+    if (!IM.dial) { IM.err = 'اكتب مفتاح الدولة'; return renderAdmin(); }
+    const res = { added: 0, again: 0, failed: 0, errors: [] };
+    // دفعاتٌ من 100 مع عدّاد، والخطأ يُنسب إلى صفّه في الملفّ
+    for (let i = 0; i < rows.length; i += 100) {
+      const part = rows.slice(i, i + 100);
+      IM.busy = `جارٍ الإضافة ${ar(Math.min(i + 100, rows.length))} من ${ar(rows.length)}…`; renderAdmin();
+      try {
+        A = await api('admin/' + CODE, { key: aKey, action: 'KIDS_IMPORT', team_id: IM.team,
+          rows: part.map(r => ({ name: r.name, gender: r.gender, age: r.age, dial: IM.dial, mobile: r.mobile })) });
+        const x = A.import || { added: 0, again: 0, failed: 0, errors: [] };
+        res.added += x.added; res.again += x.again; res.failed += x.failed;
+        (x.errors || []).forEach(e => { const r = part[e.i - 1] || {}; res.errors.push({ line: r.line, name: r.name, m: e.m }); });
+      } catch (x) {
+        res.failed += part.length;
+        part.forEach(r => res.errors.push({ line: r.line, name: r.name, m: x.message }));
+        if (x.http === 403) break;
+      }
+    }
+    // يبقى في الشاشة ما لم يُضف وحده (برقم صفّه في الملفّ)، ليُصحَّح ويُعاد إرساله
+    const bad = new Set(res.errors.map(e => e.line));
+    IM.rows = bad.size ? (IM.head ? [IM.rows[0]] : []).concat(IM.rows.filter((r, i) => bad.has(i + 1))) : null;
+    IM.busy = ''; IM.res = res; aAt = new Date();
+    renderAdmin();
   };
 }
 

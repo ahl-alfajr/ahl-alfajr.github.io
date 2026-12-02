@@ -243,3 +243,13 @@ h3.sub{font-size:15px;margin:16px 0 6px}
 .tpick label{display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid #f1f8f7;margin:0;font-size:15px}
 .tpick input{width:20px;height:20px;flex:none}
 .tmove{margin-top:6px}
+/* 📥 الاستيراد من Excel */
+.chk{display:flex;align-items:center;gap:8px;font-size:15px;margin:8px 0}
+.chk input{width:20px;height:20px}
+.imcols,.imdef{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px 12px;margin:8px 0}
+.imcols label,.imdef label{margin:0;font-size:14px;display:flex;flex-direction:column;gap:4px}
+.imcols select{font-size:14px}
+.impre{background:#f1f8f7;border-radius:12px;padding:10px 12px;margin:10px 0;font-size:14.5px}
+.impre ol{margin:6px 0;padding-inline-start:22px}
+.warn{color:#a3341f}
+.imerr{margin:8px 0 0;padding-inline-start:20px;font-size:13.5px;max-height:220px;overflow:auto}
