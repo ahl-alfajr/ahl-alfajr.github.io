@@ -61,7 +61,8 @@ input:focus,select:focus,textarea:focus{outline:2px solid #2a8c80;outline-offset
 .lb-s img{display:block;width:100%;height:auto;margin:0 auto}
 .lb-hint{text-align:center;font-size:12px;opacity:.7;margin:6px 0 calc(env(safe-area-inset-bottom,0px) + 8px)}
 input.bad{border-color:#c2452b;outline:2px solid rgba(194,69,43,.25)}
-.phone{display:grid;grid-template-columns:120px minmax(0,1fr);gap:6px}
+.phone{display:grid;grid-template-columns:minmax(150px,44%) minmax(0,1fr);gap:6px}
+.phone select{padding-inline:8px 4px;text-overflow:ellipsis}
 .phone input{direction:ltr;text-align:left}
 .list{border:1px solid #c3dcd8;border-radius:12px;background:#fff;margin-top:6px;max-height:210px;overflow-y:auto}
 .list button{display:block;width:100%;text-align:right;border:0;border-bottom:1px solid #e6f1ef;background:none;padding:10px 12px;font:15px "IBM Plex Sans Arabic",sans-serif;cursor:pointer;color:var(--ink)}

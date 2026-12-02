@@ -324,7 +324,8 @@ async function regPage() {
 function head() {
   const c = C.campaign, s = dayDate(c.start, 1);
   const when = c.today < 1 ? `يبدأ فجر ${fmtG.format(s)}` : c.today > c.days ? 'انتهت المبادرة' : `اليوم ${ar(c.today)} من ${ar(c.days)}`;
-  const where = c.kind === 'mosque' && c.place ? c.place.name + (c.city ? ' · ' + c.city : '') : (c.city || '');
+  // اسم المسجد لا يتكرّر إن كان هو اسم الجهة نفسه: يكفي ذكر المدينة
+  const where = c.kind === 'mosque' && c.place && c.place.name !== c.org ? c.place.name + (c.city ? ' · ' + c.city : '') : (c.city || '');
   return `<header class="hero">${logoHtml(c)}<div class="org">${esc(c.org || '')}${c.group ? ' · ' + esc(c.group) : ''}</div><h1>${esc(c.title)}</h1>
   ${where && where !== c.org ? `<div class="org">${esc(where)}</div>` : ''}
   <div class="chips"><span>${esc(when)}</span><span>${daysTxt(c.days)} متتالية</span>${c.today < 1 ? `<span>${esc(hijri(s))}</span>` : ''}</div></header>`;
@@ -451,7 +452,7 @@ function renderReg(msg) {
                          : `<label for="r-q">المسجد أو مكان الصلاة</label><div id="placebox"></div>`) : ''}
     <label for="r-mobile">جوال وليّ الأمر</label>
     <div class="phone"><select id="r-dial" aria-label="مفتاح الدولة">${C.dials.map(d => `<option value="${esc(d.dial)}"${d.dial === f.dial ? ' selected' : ''}>+${esc(d.dial)} ${esc(d.name)}</option>`).join('')}</select>
-    <input id="r-mobile" inputmode="tel" autocomplete="tel" value="${esc(f.mobile)}" placeholder="${dial ? 'الرقم بلا صفر البداية (' + (dial.max > dial.min ? 'من ' + ar(dial.min) + ' إلى ' + ar(dial.max) : ar(dial.min)) + ' أرقام)' : 'رقم الجوال'}"></div>
+    <input id="r-mobile" inputmode="tel" autocomplete="tel" value="${esc(f.mobile)}" placeholder="${dial ? 'مثل ' + ('5' + '9912345678901').slice(0, dial.min) : 'رقم الجوال'}"></div>
     <button class="btn dark" id="r-go" type="submit" style="margin-top:18px">سجّل</button>
     <p class="err" id="r-err" ${msg ? '' : 'hidden'}>${esc(msg || '')}</p></form>`;
   const keep = () => { f.name = $('r-name').value; f.age = $('r-age').value; if ($('r-city')) f.city = $('r-city').value.trim(); f.dial = $('r-dial').value; f.mobile = $('r-mobile').value; };
