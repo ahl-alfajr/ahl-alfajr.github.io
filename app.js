@@ -443,8 +443,20 @@ function homeList(mine) {
   const gs = [...new Set(mine.map(k => k.g || 'M'))].sort().reverse();
   app.innerHTML = `${head()}${gs.map(g => posterHtml(false, g)).join('')}${rulesHtml(C.campaign, false)}<div class="card"><h2>أبناؤنا</h2><p class="muted">المسجّلون من هذا الجوال — اضغط الاسم لفتح صفحته</p>
     <div class="kids">${mine.map(k => `<a href="${esc(BASE)}?k=${esc(k.t)}"><span>${esc(k.n)}</span><span>‹</span></a>`).join('')}</div>
+    ${waSaveHtml(mine)}
     <a class="btn dark" style="margin-top:14px" href="${esc(regUrl(CODE))}&new=1">${gendersTxt(cfgOf(C.campaign).genders, 'another')}</a></div>`;
   bindPosters();
+}
+// 📲 روابط «أبناؤنا» في رسالة واتساب واحدة — المحادثات تنتقل مع الجوال الجديد، والتخزين المحلّيّ لا
+function waAll(kids) {
+  const byO = new Map(); kids.forEach(k => { const o = k.o || ''; if (!byO.has(o)) byO.set(o, []); byO.get(o).push(k); });
+  const body = [...byO.entries()].map(([o, ks]) => (byO.size > 1 && o ? `— ${o} —\n` : '') + ks.map(k => `${k.n}:\n${BASE}?k=${k.t}`).join('\n\n')).join('\n\n');
+  const ttl = byO.size === 1 && kids[0].o ? `روابط أبنائنا في ${kids[0].o}` : 'روابط أبنائنا في حملات الفجر';
+  return 'https://wa.me/?text=' + encodeURIComponent(`${ttl} (يُعلَّم منها الفجر كل صباح):\n\n${body}`);
+}
+function waSaveHtml(kids) {
+  return `<a class="btn light" style="margin-top:14px" id="h-wa" href="${esc(waAll(kids))}">📲 احفظ ${kids.length > 1 ? 'روابطهم' : 'رابطه'} في واتساب</a>
+    <p class="muted" style="margin:6px 2px 0">أرسلها لنفسك أو لزوجتك، فإن غيّرت جوالك فتحتَها من المحادثة وعادت صفحاتهم كما هي.</p>`;
 }
 // نصوص التسجيل بحسب المبادرات المفتوحة في الحملة
 function gendersTxt(gs, what) {
@@ -466,8 +478,10 @@ function renderReg(msg) {
   }
   const cf = cfgOf(c), both = cf.genders === 'MF', mosque = c.kind === 'mosque';
   const late = c.today > 1 ? `<p class="muted">الحملة بدأت؛ ما فات قبل التسجيل يُحسب من أيامها.</p>` : '';
+  // 📱 جهازٌ بلا أبناءٍ في هذه الحملة: التسجيل بالاسم والجوال نفسيهما يعيد الرابط القديم بأيامه (again)
+  const back = store.get('fajr_kids', []).some(k => k.c === CODE) ? '' : `<p class="ok" style="margin:0 0 12px">📱 <b>سجّلتَ أبناءك من قبل وغيّرتَ جهازك؟</b> سجّلهم هنا بالاسم والجوال نفسيهما، فتعود صفحاتهم وأيامهم كما هي. وإن غيّرت رقم جوالك، أو سجّلهم مشرف المسجد عنك، فاطلب روابطهم منه.</p>`;
   // ① الاختيار أوّلًا (إن فتحت الحملة المبادرتين) ⇒ ② إعلان المبادرة المختارة ⇒ ③ النموذج
-  const choose = both ? `<section class="card"><h2>في أيّ مبادرةٍ تسجّل؟</h2>
+  const choose = both ? `<section class="card">${back}<h2>في أيّ مبادرةٍ تسجّل؟</h2>
     <div class="pick">
       <button type="button" id="g-M" aria-pressed="${f.g === 'M'}">${ICON.M}<b>رجال الفجر</b><small>للأبناء · الصلاة جماعةً في المسجد</small></button>
       <button type="button" id="g-F" aria-pressed="${f.g === 'F'}">${ICON.F}<b>نساء الفجر</b><small>للبنات · ${cf.f_place === 'Y' ? 'الصلاة في وقتها' : 'الصلاة في وقتها بالبيت'}</small></button>
@@ -484,7 +498,7 @@ function renderReg(msg) {
   }
   const askPlace = f.g === 'M' || cf.f_place === 'Y';
   const dial = C.dials.find(d => d.dial === f.dial);
-  app.innerHTML = `${head()}${choose}${posterHtml(true, f.g)}${rulesHtml(c, !both)}<form class="card" id="rf" novalidate>
+  app.innerHTML = `${head()}${choose}${posterHtml(true, f.g)}${rulesHtml(c, !both)}<form class="card" id="rf" novalidate>${both ? '' : back}
     <h2>تسجيل ${f.g === 'F' ? 'طالبة في نساء الفجر' : 'طالبٍ في رجال الفجر'}</h2><p class="muted" style="margin:0">يملؤه وليّ الأمر مرّةً واحدة، ثم يصله رابط الصفحة الخاصّة</p>${late}
     <label for="r-name">${f.g === 'F' ? 'اسم الطالبة كاملًا' : 'اسم الطالب كاملًا'}</label><input id="r-name" autocomplete="name" value="${esc(f.name)}" placeholder="${f.g === 'F' ? 'مثل: مريم أحمد محمود' : 'مثل: محمد أحمد محمود'} — ثلاثة أسماءٍ فأكثر">
     <label for="r-age">العمر</label><input id="r-age" inputmode="numeric" value="${esc(f.age)}" placeholder="بالسنوات" style="max-width:140px">
@@ -615,7 +629,7 @@ function guideHtml(c) {
     <li><b>انشر رابط التسجيل للأولياء</b> في مجموعات واتساب:
       <div class="link">${esc(reg)}</div><button class="mini" id="g-copy" type="button">نسخ رابط التسجيل</button> <button class="mini y" id="g-poster" type="button">📣 ملصق برمز QR</button></li>
     <li><b>الوليّ يسجّل ابنه أو ابنته مرّةً واحدة</b>، فيصله رابطٌ خاصٌّ يعلّم منه كل صباح: صلّى، أو فاتته، أو له عذر. ${c.grace > 0 ? 'يُعلَّم اليوم أو الأمس فقط' : 'يُعلَّم اليوم نفسه فقط'}، والفائتة تُحسب ولا يبدأ العدّ من جديد.</li>
-    <li><b>تسجّل أنت عن الوليّ</b> من «سجّل مشاركًا» أسفل الصفحة (حلقة المسجد من جوالك دفعةً واحدة)، ثم «أرسل رابطه لوليّه» فيفتح واتساب برسالةٍ جاهزة. ولو أعاد الوليّ التسجيل بالاسم والجوال نفسيهما وصله الرابط نفسه.</li>
+    <li><b>تسجّل أنت عن الوليّ</b> من «سجّل مشاركًا» أسفل الصفحة (حلقة المسجد من جوالك دفعةً واحدة)، ثم «أرسل رابطه لوليّه» فيفتح واتساب برسالةٍ جاهزة. ولو أعاد الوليّ التسجيل بالاسم والجوال نفسيهما وصله الرابط نفسه؛ وإن غيّر الوليّ رقمه فاضغط «نسخ رابطه» وأرسله إلى رقمه الجديد.</li>
     ${mosque ? '' : '<li><b>مساجد أضافها الأولياء:</b> تظهر في «تنتظر الاعتماد». اضغط «اعتماد» إن كان الاسم صحيحًا، أو اختر من «دمج في…» المسجدَ الصحيح إن كان مكرّرًا أو مكتوبًا بإملاءٍ آخر، فيُنقل المسجّلون عليه إليه.</li>'}
     <li><b>المتابعة اليومية:</b> «علّموا اليوم» و«صلّوا فجر اليوم» في أعلى الصفحة، ومخطّط الصلاة يومًا بيوم. ومن قلّت صلاته: رتّب «المسجّلون» بالأكثر صلاة، وتواصل مع وليّه بلمس رقم جواله (يفتح واتساب).</li>
     <li><b>تسجيلٌ خاطئ أو مكرّر:</b> «إخفاء» يُغلق رابطه ويُخرجه من الأعداد، و«إظهار» يعيده كما كان.</li>
@@ -1456,7 +1470,7 @@ function landing() {
     <div class="chips"><span>رجال الفجر</span><span>نساء الفجر</span><span>لكل مسجد حملته</span></div></header>
     ${mine.length ? `<div class="card"><h2>أبناؤنا</h2><p class="muted">المسجّلون من هذا الجوال — اضغط الاسم لفتح صفحته</p>
       ${[...byC.entries()].map(([c, x]) => `${byC.size > 1 || x.o ? `<h3 class="sub">${esc(x.o || '')}</h3>` : ''}<div class="kids">${x.kids.map(k => `<a href="${esc(BASE)}?k=${esc(k.t)}"><span>${esc(k.n)}</span><span>‹</span></a>`).join('')}</div>
-        ${c ? `<a class="mini" href="${esc(regUrl(c))}&new=1" style="display:inline-block;margin:6px 0 10px">تسجيل آخر في هذه الحملة</a>` : ''}`).join('')}</div>` : ''}
+        ${c ? `<a class="mini" href="${esc(regUrl(c))}&new=1" style="display:inline-block;margin:6px 0 10px">تسجيل آخر في هذه الحملة</a>` : ''}`).join('')}${waSaveHtml(mine)}</div>` : ''}
     <section class="card how"><h2>كيف تعمل؟</h2><ol>
       <li><b>المسجد يفتح حملته</b><span>يختار تاريخ البداية وعدد الأيام، فيصله رابط تسجيلٍ للأولياء ولوحةٌ لمشرفه.</span></li>
       <li><b>الوليّ يسجّل ابنه أو ابنته</b><span>مرّةً واحدة، فتصله صفحةٌ خاصّة يعلّم منها الفجر كل صباح بلمسة.</span></li>
