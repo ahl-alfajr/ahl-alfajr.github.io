@@ -117,7 +117,7 @@ async function realApi(path, body) {
   } catch { throw new Error('تعذّر الاتصال بالخادم — تأكّد من الإنترنت ثم أعد المحاولة'); }
   let j;
   try { j = await r.json(); } catch { throw new Error('ردٌّ غير متوقّع من الخادم (' + r.status + ')'); }
-  if (j.status !== 'success') { const e = new Error(j.message || 'حدث خطأ'); e.http = j.http || r.status; throw e; }
+  if (j.status !== 'success') { const e = new Error(j.message || 'حدث خطأ'); e.http = j.http || r.status; e.data = j; throw e; }
   return j;
 }
 
@@ -637,8 +637,22 @@ async function adminPage() {
 }
 function adminLogin(msg) {
   app.innerHTML = `<form class="card" id="af"><h2>إدارة المبادرة</h2><label for="a-key">مفتاح المدير</label><input id="a-key" autocomplete="off" dir="ltr">
-    <button class="btn dark" style="margin-top:14px">دخول</button>${msg ? `<p class="err">${esc(msg)}</p>` : ''}</form>`;
+    <button class="btn dark" style="margin-top:14px">دخول</button>${msg ? `<p class="err">${esc(msg)}</p>` : ''}</form>
+    ${DEMO ? '' : `<details class="card" id="rcv"><summary>نسيت المفتاح أو ضاع الرابط؟</summary>
+      <p class="muted">إن كتبتَ بريدك عند فتح الحملة أرسلنا إليه رابطًا جديدًا (ويتوقّف القديم). وإن لم تكتبه فراسلنا على واتساب.</p>
+      <form id="rf" novalidate><label for="r-email">البريد الذي أدخلته</label><input id="r-email" type="email" inputmode="email" autocomplete="email" dir="ltr">
+      <button class="btn light" id="r-go" style="margin-top:12px">أرسل رابطًا جديدًا</button><p class="muted" id="r-msg" hidden></p></form></details>`}`;
   $('af').onsubmit = e => { e.preventDefault(); aKey = $('a-key').value.trim().toLowerCase(); adminCall({}); };
+  if ($('rf')) $('rf').onsubmit = async e => {
+    e.preventDefault();
+    const em = $('r-email').value.trim(), out = $('r-msg'), b = $('r-go');
+    out.hidden = false;
+    if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(em)) { out.className = 'err'; out.textContent = 'اكتب البريد كاملًا'; $('r-email').focus(); return; }
+    b.disabled = true; b.textContent = 'جارٍ الإرسال…';
+    try { const j = await api('c/' + CODE + '/recover', { email: em }); out.className = 'muted'; out.textContent = '✉ ' + j.message; }
+    catch (x) { out.className = 'err'; out.textContent = x.message; }
+    b.disabled = false; b.textContent = 'أرسل رابطًا جديدًا';
+  };
 }
 async function adminCall(extra) {
   try {
@@ -1435,7 +1449,8 @@ function bindPage(c) {
 
 /* ───────────────────────── الرئيسية ───────────────────────── */
 function landing() {
-  const mine = store.get('fajr_kids', []), reqs = store.get('fajr_reqs', []);
+  const mine = store.get('fajr_kids', []), camps = store.get('fajr_mycamps', []);
+  const reqs = store.get('fajr_reqs', []).filter(r => !camps.some(x => x.t === r.t));
   const byC = new Map(); mine.forEach(k => { const key = k.c || ''; if (!byC.has(key)) byC.set(key, { o: k.o, kids: [] }); byC.get(key).kids.push(k); });
   app.innerHTML = `<header class="hero"><div class="org">منصّةٌ مجّانية للمساجد والمربّين</div><h1>أهل الفجر</h1>
     <div class="chips"><span>رجال الفجر</span><span>نساء الفجر</span><span>لكل مسجد حملته</span></div></header>
@@ -1446,8 +1461,9 @@ function landing() {
       <li><b>المسجد يفتح حملته</b><span>يختار تاريخ البداية وعدد الأيام، فيصله رابط تسجيلٍ للأولياء ولوحةٌ لمشرفه.</span></li>
       <li><b>الوليّ يسجّل ابنه أو ابنته</b><span>مرّةً واحدة، فتصله صفحةٌ خاصّة يعلّم منها الفجر كل صباح بلمسة.</span></li>
       <li><b>المشرف يتابع</b><span>من صلّى اليوم، ومن انقطع ليتواصل مع وليّه، ومن يستحقّ التكريم في الختام.</span></li></ol></section>
-    <div class="card"><h2>هل أنت إمامٌ أو مشرف؟</h2><p>افتح حملة «رجال الفجر ونساء الفجر» لمسجدك مجّانًا.</p>
-      <a class="btn go" href="${esc(BASE)}?request">اطلب حملةً لمسجدك</a>
+    <div class="card"><h2>هل أنت إمامٌ أو مشرف؟</h2><p>افتح حملة «رجال الفجر ونساء الفجر» لمسجدك مجّانًا — تجهز في دقيقة.</p>
+      <a class="btn go" href="${esc(BASE)}?request">افتح حملةً لمسجدك</a>
+      ${camps.length ? `<h3 class="sub">حملاتي</h3><div class="kids">${camps.map(x => `<a href="${esc(adminLink(x.c))}"><span>${esc(x.m)} <small class="muted">· لوحة المشرف</small></span><span>‹</span></a>`).join('')}</div>` : ''}
       ${reqs.length ? `<h3 class="sub">طلباتي</h3><div class="kids">${reqs.map(r => `<a href="${esc(BASE)}?req=${esc(r.t)}"><span>${esc(r.m)}</span><span>‹</span></a>`).join('')}</div>` : ''}</div>
     <p class="note">وليّ أمر؟ اطلب رابط التسجيل من مسجدك.</p>`;
 }
@@ -1459,7 +1475,7 @@ const COUNTRIES = [['PS', 'فلسطين', '970'], ['OM', 'عُمان', '968'], [
   ['LB', 'لبنان', '961'], ['EG', 'مصر', '20'], ['SD', 'السودان', '249'], ['LY', 'ليبيا', '218'], ['TN', 'تونس', '216'], ['DZ', 'الجزائر', '213'],
   ['MA', 'المغرب', '212'], ['MR', 'موريتانيا', '222'], ['SO', 'الصومال', '252'], ['TR', 'تركيا', '90'], ['PK', 'باكستان', '92'],
   ['MY', 'ماليزيا', '60'], ['ID', 'إندونيسيا', '62'], ['GB', 'بريطانيا', '44'], ['DE', 'ألمانيا', '49'], ['FR', 'فرنسا', '33'], ['SE', 'السويد', '46']];
-const R = Object.assign({ mosque: '', country: 'PS', city: '', start: '', days: '40', genders: 'MF', contact: '', dial: '970', mobile: '', note: '' }, store.get('fajr_req_last', {}));
+const R = Object.assign({ mosque: '', country: 'PS', city: '', start: '', days: '40', genders: 'MF', contact: '', dial: '970', mobile: '', email: '', note: '' }, store.get('fajr_req_last', {}));
 function isoToday(add) { const d = new Date(); d.setDate(d.getDate() + (add || 0)); return d.toISOString().slice(0, 10); }
 function requestPage(msg) {
   if (!R.start) R.start = isoToday(1);
@@ -1474,13 +1490,14 @@ function requestPage(msg) {
       <li><i>✔</i><b>التفقّد في المسجد</b><span>قائمةٌ على جوالك تعلّم بها الحاضرين بعد الصلاة — تعمل حتى بلا إنترنت.</span></li>
       <li><i>👥</i><b>حلقاتٌ ومشرفون</b><span>قسّمهم مجموعات لكلٍّ مشرفها، أو استورد الأسماء من Excel.</span></li>
       <li><i>🏅</i><b>شهادات التكريم</b><span>بشعار مسجدك، تُطبع PDF لكل من حافظ في ختام الحملة.</span></li></ul></section>
-    <section class="card"><h2>شاهدها قبل أن تطلب</h2><p class="muted" style="margin-top:0">معاينةٌ حيّة بأسماءٍ للمثال — لا يُحفظ فيها شيء.</p>
+    <section class="card"><h2>شاهدها قبل أن تفتحها</h2><p class="muted" style="margin-top:0">معاينةٌ حيّة بأسماءٍ للمثال — لا يُحفظ فيها شيء.</p>
       <div class="pvw">
         <a href="${esc(BASE)}?k=de30de30de30de30de30de30&c=${DEMO_CODE}&demo=1&seed=1${R.genders === 'F' ? '&g=F' : ''}" target="_blank" rel="noopener" id="q-kid"><i>👦</i><b>كما يراها وليّ الأمر</b><span>شاشة الرصد: صلّى · فاتته · لي عذر</span></a>
         <a href="${esc(demo)}&admin&demo=1" target="_blank" rel="noopener"><i>🧑‍🏫</i><b>كما يراها المشرف</b><span>لوحةٌ في يومها الثاني عشر</span></a>
         <button type="button" id="q-cert"><i>🏅</i><b>شهادة التكريم</b><span>باسم مسجدك</span></button></div>
       <p class="muted" style="margin:10px 0 0">وتسجيل الوليّ لابنه من أوّله: <a href="${esc(demo)}&demo=1&new=1" target="_blank" rel="noopener">جرّب صفحة التسجيل</a></p></section>
-    <form class="card" id="rq" novalidate><h2>اطلب الحملة</h2><ol class="qsteps"><li>ترسل الطلب</li><li>نراجعه ويصلك على واتساب رابط لوحتك ورابط التسجيل</li><li>تنشر رابط التسجيل للأولياء، وتبدأ في الموعد</li></ol>
+    <form class="card" id="rq" novalidate><h2>افتح الحملة</h2><ol class="qsteps"><li>تملأ هذه البيانات</li><li>تجهز حملتك فورًا: رابط لوحتك ورابط التسجيل</li><li>تنشر رابط التسجيل للأولياء، وتبدأ في الموعد</li></ol>
+    <div class="hp" aria-hidden="true"><label for="q-website">لا تملأ هذا الحقل</label><input id="q-website" tabindex="-1" autocomplete="off"></div>
     <label for="q-mosque">اسم المسجد أو مكان الصلاة</label><input id="q-mosque" value="${esc(R.mosque)}" placeholder="مثل: مسجد الرحمة">
     <label for="q-country">الدولة</label><select id="q-country">${COUNTRIES.map(c => `<option value="${c[0]}"${c[0] === R.country ? ' selected' : ''}>${c[1]}</option>`).join('')}</select>
     <label for="q-city">المدينة أو الحيّ</label><input id="q-city" value="${esc(R.city)}">
@@ -1492,10 +1509,13 @@ function requestPage(msg) {
     <label for="q-mobile">جوّاله (واتساب)</label>
     <div class="phone"><select id="q-dial" aria-label="مفتاح الدولة">${COUNTRIES.map(c => `<option value="${c[2]}"${c[2] === R.dial ? ' selected' : ''}>+${c[2]}</option>`).join('')}</select>
     <input id="q-mobile" inputmode="tel" value="${esc(R.mobile)}" dir="ltr"></div>
+    <label for="q-email">بريده الإلكترونيّ <span class="muted">(اختياريّ)</span></label>
+    <input id="q-email" type="email" inputmode="email" autocomplete="email" value="${esc(R.email)}" dir="ltr" placeholder="name@example.com">
+    <p class="muted" style="margin:4px 0 0">نرسل إليه رابط لوحتك، وتستعيده به إن ضاع.</p>
     <label for="q-note">ملاحظات (اختياريّ)</label><textarea id="q-note" maxlength="500" placeholder="عدد المشاركين المتوقَّع، أو الجهة التي يتبع لها المسجد…">${esc(R.note)}</textarea>
-    <button class="btn dark" id="q-go" style="margin-top:16px">أرسل الطلب</button>
+    <button class="btn dark" id="q-go" style="margin-top:16px">افتح الحملة الآن</button>
     <p class="err" id="q-err" ${msg ? '' : 'hidden'}>${esc(msg || '')}</p></form>`;
-  const keep = () => { ['mosque', 'city', 'start', 'days', 'contact', 'mobile', 'note'].forEach(k => R[k] = $('q-' + k).value.trim()); R.country = $('q-country').value; R.dial = $('q-dial').value; };
+  const keep = () => { ['mosque', 'city', 'start', 'days', 'contact', 'mobile', 'email', 'note'].forEach(k => R[k] = $('q-' + k).value.trim()); R.country = $('q-country').value; R.dial = $('q-dial').value; };
   bindDateFields();
   $('q-country').onchange = () => { keep(); const c = COUNTRIES.find(x => x[0] === R.country); if (c) R.dial = c[2]; requestPage(); };
   app.querySelectorAll('[data-qg]').forEach(b => b.onclick = () => { keep(); R.genders = b.dataset.qg; requestPage(); });
@@ -1519,16 +1539,58 @@ function requestPage(msg) {
     if (!Number.isInteger(d) || d < 7 || d > 90) return err('عدد الأيام من 7 إلى 90', 'q-days');
     if (R.contact.length < 3) return err('اكتب اسم المسؤول', 'q-contact');
     if (R.mobile.replace(/\D/g, '').length < 6) return err('اكتب جوال المسؤول', 'q-mobile');
-    $('q-go').disabled = true; $('q-go').textContent = 'جارٍ الإرسال…';
-    try {
-      const j = await api('request', Object.assign({}, R, { days: String(d) }));
-      const reqs = store.get('fajr_reqs', []);
-      if (!reqs.some(r => r.t === j.message)) reqs.unshift({ t: j.message, m: R.mosque });
-      store.set('fajr_reqs', reqs);
-      store.set('fajr_req_last', { country: R.country, dial: R.dial, contact: R.contact, mobile: R.mobile });
-      location.href = BASE + '?req=' + j.message;
-    } catch (x) { err(x.message); $('q-go').disabled = false; $('q-go').textContent = 'أرسل الطلب'; }
+    if (R.email && !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(R.email)) return err('البريد غير صحيح — صحّحه أو اتركه فارغًا', 'q-email');
+    const send = async dupOk => {
+      $('q-go').disabled = true; $('q-go').textContent = 'جارٍ تجهيز حملتك…';
+      try {
+        const j = await api('request', Object.assign({}, R, { days: String(d), website: $('q-website').value, dup_ok: dupOk ? 'Y' : '' }));
+        store.set('fajr_req_last', { country: R.country, dial: R.dial, contact: R.contact, mobile: R.mobile, email: R.email });
+        if (j.code && j.admin_key) {
+          // ⚡ جاهزة: المفتاح على هذا الجهاز (لوحته تُفتح بلا كتابة) + في «حملاتي»
+          store.set('fajr_admin_' + j.code, j.admin_key);
+          const mine = store.get('fajr_mycamps', []);
+          if (!mine.some(x => x.c === j.code)) mine.unshift({ c: j.code, m: R.mosque, t: j.message });
+          store.set('fajr_mycamps', mine);
+          return createdPage({ code: j.code, admin_key: j.admin_key, mailed: j.mailed === 'Y', mosque: R.mosque, start: R.start, days: d, genders: R.genders, mobile: j.mobile || '', email: R.email });
+        }
+        // تعذّر الإنشاء الآليّ ⇒ طلبٌ ينتظر (كالسابق)
+        const reqs = store.get('fajr_reqs', []);
+        if (!reqs.some(r => r.t === j.message)) reqs.unshift({ t: j.message, m: R.mosque });
+        store.set('fajr_reqs', reqs);
+        location.href = BASE + '?req=' + j.message;
+      } catch (x) {
+        $('q-go').disabled = false; $('q-go').textContent = 'افتح الحملة الآن';
+        const dup = x.data && x.data.dup;
+        if (dup && !dupOk) {
+          if (confirm(`لمسجد «${R.mosque}» حملةٌ قائمة (${GEN[dup.genders] || 'حملة الفجر'}) تبدأ ${longDate(dup.start)} لمدّة ${daysTxt(+dup.days)}.\n\nإن كانت لكم فاطلب رابطها من مشرفها بدل حملةٍ ثانية.\nهل تريد فتح حملةٍ أخرى لهذا المسجد؟`)) return send(true);
+          return err('لم تُفتح حملةٌ جديدة — لهذا المسجد حملةٌ قائمة');
+        }
+        err(x.message);
+      }
+    };
+    send(false);
   };
+}
+// ⚡ «حملتك جاهزة»: رابط اللوحة (له وحده) ورابط التسجيل (للأولياء) — المفتاح يظهر هنا مرّةً واحدة
+function createdPage(d) {
+  const admin = adminLink(d.code, d.admin_key), reg = regUrl(d.code);
+  const msg = `حملة «${GEN[d.genders] || 'رجال الفجر ونساء الفجر'}» — ${d.mosque}\nتبدأ ${longDate(d.start)} · ${daysTxt(d.days)}\n\n① لوحة المشرف — لي وحدي، لا أنشرها:\n${admin}\n\n② رابط التسجيل — للأولياء:\n${reg}`;
+  app.innerHTML = `<header class="hero"><div class="org">أهل الفجر</div><h1>حملتك جاهزة 🎉</h1>
+    <div class="chips"><span>${esc(d.mosque)}</span><span>${daysTxt(d.days)}</span><span>تبدأ ${esc(longDate(d.start))}</span></div></header>
+    <div class="card odone"><h2>① احفظ رابط لوحتك الآن</h2>
+      <p>لوحة المشرف <b>لك وحدك — لا تنشرها</b>. هي محفوظة على هذا الجوال، لكن احفظ الرابط في مكانٍ آمن حتى تفتحها من أيّ جهاز.</p>
+      <div class="link">${esc(admin)}</div>
+      <div class="tools"><a class="btn wa" href="https://wa.me/${esc(d.mobile)}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">احفظه في واتساب (رسالة لنفسك)</a>
+        <button type="button" class="mini" id="c-cpa">نسخ رابط اللوحة</button></div>
+      <p class="muted" style="margin:8px 0 0">${d.email ? (d.mailed ? `✉ أرسلنا الرابطين أيضًا إلى <bdi dir="ltr">${esc(d.email)}</bdi> — انظر في «غير المرغوب» إن لم تجدها.` : '✉ تعذّر إرسال البريد الآن — احفظ الرابط من واتساب.') : 'لم تكتب بريدًا — فاحفظ الرابط من واتساب.'}</p></div>
+    <div class="card"><h2>② انشر رابط التسجيل للأولياء</h2><div class="link">${esc(reg)}</div>
+      <div class="tools"><button type="button" class="mini y" id="c-cpr">نسخ رابط التسجيل</button>
+        <a class="mini" href="https://wa.me/?text=${encodeURIComponent('سجّل ابنك أو ابنتك في حملة الفجر — ' + d.mosque + ':\n' + reg)}" target="_blank" rel="noopener">أرسله في واتساب</a></div></div>
+    <div class="card"><h2>③ جهّز صفحتها</h2><p>ارفع شعار المسجد، واكتب تعليمات الحملة، واطبع ملصق التسجيل برمز QR — من لوحتك.</p>
+      <a class="btn dark" href="${esc(adminLink(d.code))}">افتح لوحتي</a></div>`;
+  const cp = (id, t) => $(id).onclick = async e => { try { await navigator.clipboard.writeText(t); e.target.textContent = 'نُسخ ✓'; } catch { prompt('الرابط', t); } };
+  cp('c-cpa', admin); cp('c-cpr', reg);
+  scrollTo(0, 0);
 }
 async function requestStatus(token) {
   let j;
@@ -1574,7 +1636,7 @@ async function groupPage(msg) {
 }
 
 /* ─────────── 🗝 لوحة الاعتماد (?owner): الطلبات والحملات ومفاتيح المشرفين ─────────── */
-let oKey = store.get('fajr_owner', ''), O = null, oTab = store.get('fajr_owner_tab', 'req'), oMsg = '', oRej = null, oBusy = false;
+let oKey = store.get('fajr_owner', ''), O = null, oTab = store.get('fajr_owner_tab', 'camps'), oMsg = '', oRej = null, oStop = null, oBusy = false;
 const GEN = { M: 'رجال الفجر', F: 'نساء الفجر', MF: 'رجال الفجر ونساء الفجر' };
 const CNAME = { PS: 'فلسطين', OM: 'عُمان', SA: 'السعودية', AE: 'الإمارات', JO: 'الأردن', EG: 'مصر', QA: 'قطر', KW: 'الكويت', BH: 'البحرين', YE: 'اليمن', LB: 'لبنان', SY: 'سوريا', IQ: 'العراق', SD: 'السودان', LY: 'ليبيا', TN: 'تونس', DZ: 'الجزائر', MA: 'المغرب', TR: 'تركيا' };
 const adminLink = (code, key) => BASE + '?c=' + code + '&admin' + (key ? '&ak=' + key : '');
@@ -1617,6 +1679,7 @@ function renderOwner() {
   const pend = O.requests.filter(r => r.state === 'P'), done = O.requests.filter(r => r.state !== 'P');
   const cs = O.campaigns, live = cs.filter(c => c.today >= 1 && c.today <= c.days);
   const kidsN = cs.reduce((a, c) => a + c.m + c.f, 0);
+  const fresh = cs.filter(c => c.new === 'Y');
   const d = O.done;
   // ما تحتاجه رسالة واتساب: المبادرة من الطلب، والمسؤول وجواله من الحملة عند تجديد المفتاح
   if (d && d.code) {
@@ -1633,10 +1696,10 @@ function renderOwner() {
     <div class="link">${esc(adminLink(d.code, d.admin_key))}</div>
     <div class="tools"><a class="btn wa" href="${esc(ownerWa(d, d.renewed))}" target="_blank" rel="noopener">أرسل له على واتساب${d.contact ? ' — ' + esc(d.contact) : ''}</a>
       <button type="button" class="mini" id="o-cpk">نسخ رابط لوحته</button></div></div>` : ''}
-  <div class="card"><div class="kpis">${all ? `<div><b>${ar(pend.length)}</b><span>طلبات تنتظر</span></div>` : ''}<div><b>${ar(cs.length)}</b><span>حملات</span></div><div><b>${ar(live.length)}</b><span>جارية الآن</span></div><div><b>${ar(kidsN)}</b><span>مسجّلون</span></div></div></div>
+  <div class="card"><div class="kpis"><div><b>${ar(fresh.length)}</b><span>جديدة لم تطّلع عليها</span></div><div><b>${ar(cs.length)}</b><span>حملات</span></div><div><b>${ar(live.length)}</b><span>جارية الآن</span></div><div><b>${ar(kidsN)}</b><span>مسجّلون</span></div></div></div>
   ${all ? `<div class="tabs" role="tablist">
-    <button type="button" role="tab" data-otab="req" aria-selected="${oTab === 'req'}">الطلبات ${pend.length ? `<i>${ar(pend.length)} تنتظر</i>` : ''}</button>
-    <button type="button" role="tab" data-otab="camps" aria-selected="${oTab === 'camps'}">الحملات <small>${ar(cs.length)}</small></button></div>` : ''}
+    <button type="button" role="tab" data-otab="camps" aria-selected="${oTab === 'camps'}">الحملات ${fresh.length ? `<i>${ar(fresh.length)} جديدة</i>` : `<small>${ar(cs.length)}</small>`}</button>
+    <button type="button" role="tab" data-otab="req" aria-selected="${oTab === 'req'}">الطلبات ${pend.length ? `<i>${ar(pend.length)} تنتظر</i>` : ''}</button></div>` : ''}
   ${oTab === 'req' && all ? `${pend.map(r => `<div class="card rq">
       <h2>${esc(r.mosque)}</h2><p class="muted" style="margin:0">${esc(where(r))} · ${esc(GEN[r.genders] || '')} · طُلبت ${esc(r.at)}</p>
       <dl><dt>المسؤول</dt><dd>${esc(r.contact)} · <a dir="ltr" href="https://wa.me/${esc(r.mobile)}">+${esc(r.mobile)}</a></dd>
@@ -1647,14 +1710,20 @@ function renderOwner() {
       ${oRej === r.id ? `<label for="o-rs-${r.id}" style="margin-top:10px">سبب الردّ <span class="muted">(يراه صاحب الطلب في صفحة طلبه)</span></label><textarea id="o-rs-${r.id}" style="min-height:70px"></textarea>
         <div class="tools"><button type="button" class="mini r" data-rjgo="${r.id}">تأكيد الردّ</button><button type="button" class="mini" data-rjx="1">إلغاء</button></div>`
       : `<div class="tools"><button type="button" class="btn dark" data-ap="${r.id}">✓ اعتماد الحملة</button><button type="button" class="mini r" data-rj="${r.id}">ردّ الطلب</button></div>`}
-    </div>`).join('') || '<div class="card"><p class="muted">لا طلبات تنتظر. رابط الطلب الذي ترسله للمساجد:</p><div class="link">' + esc(BASE + '?request') + '</div></div>'}
+    </div>`).join('') || '<div class="card"><p class="muted">لا طلبات تنتظر — الحملات تُفتح فورًا، ولا يصل هنا إلا ما تعذّر فتحه آليًّا. رابط فتح الحملة الذي ترسله للمساجد:</p><div class="link">' + esc(BASE + '?request') + '</div></div>'}
     ${done.length ? `<div class="card"><h3 class="sub" style="margin-top:0">قُرِّرت في آخر 30 يومًا</h3><ul class="plist">${done.map(r => `<li><span>${esc(r.mosque)} <small class="muted">· ${esc(r.city)} · ${esc(r.decided || '')}${r.state === 'R' && r.reason ? ' · ' + esc(r.reason) : ''}</small></span><b class="${r.state === 'A' ? 'okc' : 'noc'}">${r.state === 'A' ? 'اعتُمد' : 'رُدّ'}</b></li>`).join('')}</ul></div>` : ''}` : ''}
-  ${oTab === 'camps' || !all ? cs.map(c => { const n = c.m + c.f, on = c.today >= 1 && c.today <= c.days, rate = c.due ? Math.round(c.p / c.due * 100) : 0;
-      return `<div class="card camp"><h2>${esc(c.org)}</h2><p class="muted" style="margin:0">${esc([c.city, CNAME[c.country] || c.country].filter(Boolean).join(' · '))}${c.group ? ' · ' + esc(c.group) : ''} · ${c.today < 1 ? 'تبدأ ' + esc(longDate(c.start)) : c.today > c.days ? 'انتهت' : 'اليوم ' + ar(c.today) + ' من ' + ar(c.days)}${c.reg_open === 'Y' ? '' : ' · التسجيل مغلق'}</p>
+  ${oTab === 'camps' || !all ? (fresh.length ? `<div class="arow"><span class="muted">${ar(fresh.length)} ${fresh.length === 1 ? 'حملةٌ جديدة' : 'حملاتٌ جديدة'} — راجع اسمها ومسؤولها، وأوقف ما يسيء</span><button type="button" class="mini y" id="o-seen">✓ اطّلعت عليها</button></div>` : '')
+    + (cs.map(c => { const n = c.m + c.f, on = c.today >= 1 && c.today <= c.days, rate = c.due ? Math.round(c.p / c.due * 100) : 0;
+      return `<div class="card camp${c.new === 'Y' ? ' isnew' : ''}${c.stopped ? ' stopped' : ''}"><h2>${c.new === 'Y' ? '<span class="tag">جديدة</span> ' : ''}${esc(c.org)}</h2><p class="muted" style="margin:0">${esc([c.city, CNAME[c.country] || c.country].filter(Boolean).join(' · '))}${c.group ? ' · ' + esc(c.group) : ''} · ${c.today < 1 ? 'تبدأ ' + esc(longDate(c.start)) : c.today > c.days ? 'انتهت' : 'اليوم ' + ar(c.today) + ' من ' + ar(c.days)}${c.reg_open === 'Y' ? '' : ' · التسجيل مغلق'}</p>
+        ${c.stopped ? `<p class="err" style="margin:8px 0 0">⛔ موقوفة منذ ${esc(c.stopped)}${c.stop_reason ? ' — ' + esc(c.stop_reason) : ''} · صفحاتها لا تفتح للأولياء ولا للمشرف</p>` : ''}
         <div class="kpis"><div><b>${ar(n)}</b><span>مسجّلون</span></div><div><b>${on ? ar(c.today_p) : '—'}</b><span>صلّوا اليوم</span></div><div><b><bdi dir="ltr">${c.due ? ar(rate) + '%' : '—'}</bdi></b><span>الالتزام</span></div></div>
-        ${c.contact ? `<p class="muted" style="margin:6px 0 0">المسؤول: ${esc(c.contact)} · <a dir="ltr" href="https://wa.me/${esc(c.mobile)}">+${esc(c.mobile)}</a></p>` : ''}
-        <div class="tools"><a class="mini y" href="${esc(regUrl(c.code))}&admin" data-open="${esc(c.code)}">لوحتها</a><button type="button" class="mini" data-cp="${esc(regUrl(c.code))}">نسخ رابط التسجيل</button>
-          <button type="button" class="mini r" data-nk="${esc(c.code)}" data-org="${esc(c.org)}">مفتاحٌ جديد للمشرف</button></div></div>`; }).join('') || '<div class="card"><p class="muted">لا حملات بعد.</p></div>' : ''}`;
+        ${c.contact ? `<p class="muted" style="margin:6px 0 0">المسؤول: ${esc(c.contact)} · <a dir="ltr" href="https://wa.me/${esc(c.mobile)}">+${esc(c.mobile)}</a>${c.email ? ` · <a dir="ltr" href="mailto:${esc(c.email)}">${esc(c.email)}</a>` : ''}</p>` : ''}
+        ${c.note ? `<p class="muted" style="margin:4px 0 0">ملاحظته: ${esc(c.note)}</p>` : ''}
+        <p class="muted" style="margin:4px 0 0;font-size:.85em">${c.auto === 'Y' ? '⚡ فُتحت ذاتيًّا' : 'أنشأتها اللوحة'} · ${esc(c.created || '')}</p>
+        ${oStop === c.code ? `<label for="o-sr" style="margin-top:10px">سبب الإيقاف <span class="muted">(لك وحدك)</span></label><textarea id="o-sr" style="min-height:60px" placeholder="مثل: اسمٌ غير لائق · انتحال مسجد · صورٌ مسيئة"></textarea>
+          <div class="tools"><button type="button" class="mini r" data-stgo="${esc(c.code)}">⛔ تأكيد الإيقاف</button><button type="button" class="mini" data-stx="1">إلغاء</button></div>`
+        : `<div class="tools">${c.stopped ? `<button type="button" class="mini y" data-rs="${esc(c.code)}" data-org="${esc(c.org)}">↺ إعادة تشغيلها</button>` : `<a class="mini y" href="${esc(regUrl(c.code))}&admin" data-open="${esc(c.code)}">لوحتها</a><button type="button" class="mini" data-cp="${esc(regUrl(c.code))}">نسخ رابط التسجيل</button>
+          <button type="button" class="mini r" data-nk="${esc(c.code)}" data-org="${esc(c.org)}">مفتاحٌ جديد للمشرف</button><button type="button" class="mini r" data-st="${esc(c.code)}">⛔ إيقاف</button>`}</div>`}</div>`; }).join('') || '<div class="card"><p class="muted">لا حملات بعد.</p></div>') : ''}`;
   oMsg = '';
   bindDateFields();
   $('o-ref').onclick = e => ownerCall({}, e.target);
@@ -1679,6 +1748,19 @@ function renderOwner() {
     if (!confirm(`مفتاحٌ جديد لمشرف ${b.dataset.org}؟\nالمفتاح الحاليّ يتوقّف فورًا، ثم ترسل له الرابط الجديد.`)) return;
     ownerCall({ action: 'NEW_KEY', code: b.dataset.nk }, b).then(ok => { if (ok) scrollTo({ top: 0, behavior: 'smooth' }); });
   });
+  // ⛔ الإيقاف بسبب (يبقى أطفالها وأيامها؛ صفحاتها 410) · ↺ الإعادة · ✓ اطّلعت
+  app.querySelectorAll('[data-st]').forEach(b => b.onclick = () => { oStop = b.dataset.st; O.done = null; renderOwner(); const t = $('o-sr'); if (t) t.focus(); });
+  app.querySelectorAll('[data-stx]').forEach(b => b.onclick = () => { oStop = null; renderOwner(); });
+  app.querySelectorAll('[data-stgo]').forEach(b => b.onclick = () => {
+    const why = $('o-sr').value.trim();
+    if (why.length < 3) { $('o-sr').focus(); return; }
+    ownerCall({ action: 'STOP', code: b.dataset.stgo, reason: why }, b).then(ok => { if (ok) { oStop = null; renderOwner(); } });
+  });
+  app.querySelectorAll('[data-rs]').forEach(b => b.onclick = () => {
+    if (!confirm(`إعادة تشغيل حملة ${b.dataset.org}؟\nتعود صفحاتها للأولياء والمشرف كما كانت.`)) return;
+    ownerCall({ action: 'RESUME', code: b.dataset.rs }, b);
+  });
+  if ($('o-seen')) $('o-seen').onclick = e => ownerCall({ action: 'SEEN' }, e.target);
   // مفتاح لوحة الاعتماد يفتح لوحة أيّ حملة (لمساعدة مشرفها)
   app.querySelectorAll('[data-open]').forEach(a => a.onclick = () => store.set('fajr_admin_' + a.dataset.open, oKey));
   app.querySelectorAll('[data-cp]').forEach(b => b.onclick = async () => { try { await navigator.clipboard.writeText(b.dataset.cp); b.textContent = 'نُسخ ✓'; } catch { prompt('الرابط', b.dataset.cp); } });
